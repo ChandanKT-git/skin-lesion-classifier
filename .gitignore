@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# HAM10000 raw images are large; keep folder structure, ignore contents
+data/HAM10000/images_part1/*
+data/HAM10000/images_part2/*
+!data/HAM10000/images_part1/.gitkeep
+!data/HAM10000/images_part2/.gitkeep
+data/HAM10000/HAM10000_metadata.csv
+
+# Runtime persistence (opt-in history)
+data/sanitized_images/*
+!data/sanitized_images/.gitkeep
+data/skin_classifier.db
+
+# Training artifacts
+artifacts/checkpoints/*
+artifacts/bundles/*
+artifacts/reports/*
+artifacts/model_cards/*
+!artifacts/**/.gitkeep
+logs/*
+!logs/.gitkeep
+
+# Extracted docs / OS
+_prd_extract/
+.DS_Store
+Thumbs.db

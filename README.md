@@ -1,0 +1,55 @@
+# Skin Lesion Classifier
+
+Research prototype for 7-class HAM10000 dermoscopy classification using pretrained DINOv2 (`dinov2_vits14`) plus a linear head. **Not a diagnostic device.**
+
+This repo currently contains the **directory scaffold** from the Software Design Document (reconciled with the PRD). Training and inference logic is still stubbed.
+
+## Where to put HAM10000
+
+Load the dataset **locally** into:
+
+```
+data/HAM10000/
+  HAM10000_metadata.csv
+  images_part1/     ← unzip image part 1 here (~5,000 JPEGs)
+  images_part2/     ← unzip image part 2 here (~5,015 JPEGs)
+```
+
+`HAM10000Loader` (`src/skin_lesion/data/loader.py`) reads those paths from `configs/config.yaml`:
+
+- `data.metadata_path`: `data/HAM10000/HAM10000_metadata.csv`
+- `data.image_dirs`: `data/HAM10000/images_part1` and `data/HAM10000/images_part2`
+
+Download from [Harvard Dataverse](https://doi.org/10.7910/DVN/DBW86T) or [Kaggle HAM10000](https://www.kaggle.com/datasets/kmader/skin-cancer-mnist-ham10000). You should end with **10,015** images. Keep files named `{image_id}.jpg`; do **not** reorganize into class folders — grouping uses `lesion_id` in the CSV.
+
+Step-by-step unpack notes: `data/HAM10000/README.md`.
+
+## Directory map (SDD layers)
+
+```
+configs/config.yaml              training / inference config
+data/HAM10000/                   RAW training dataset (you download this)
+data/sanitized_images/           opt-in dashboard history PNGs (not HAM10000)
+data/skin_classifier.db          created at runtime (SQLite)
+docs/schema.sql                  persistence DDL
+src/skin_lesion/
+  data/                          HAM10000Loader, GroupedSplitGenerator
+  model/                         DINOv2 backbone + preprocessor
+  training/                      trainer, checkpoint, temperature, thresholds
+  evaluation/                    OOF metrics, model card
+  inference/                     quality gate, decision policy, PredictionService
+  persistence/                   SQLite DAL, history, private image store
+  app/                           Streamlit (Upload, Metrics, Model Card, History)
+scripts/train.py                 offline CV training entry point
+scripts/evaluate.py
+scripts/generate_model_card.py
+scripts/run_app.py
+artifacts/                       checkpoints, bundles, reports, model cards
+tests/                           SDD unit / integrity tests
+```
+
+HAM10000 is used only by the **offline training pipeline** (`scripts/train.py`). The Streamlit app loads a **trained model bundle** from `artifacts/bundles/` and does not read the HAM10000 folders at inference time.
+
+## License note
+
+HAM10000 is **CC BY-NC**. This project is a research prototype; commercial use needs a separate data license.
