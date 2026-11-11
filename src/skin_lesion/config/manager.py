@@ -110,6 +110,12 @@ class ConfigManager:
             raise ConfigError("Field 'model.class_order' must not contain duplicates")
         if not isinstance(model_cfg["freeze_backbone"], bool):
             raise ConfigError("Field 'model.freeze_backbone' must be a boolean")
+        if "preprocessing" in model_cfg and isinstance(model_cfg["preprocessing"], dict):
+            prep_cfg = model_cfg["preprocessing"]
+            if "hair_removal" in prep_cfg and not isinstance(prep_cfg["hair_removal"], bool):
+                raise ConfigError("Field 'model.preprocessing.hair_removal' must be a boolean")
+            if "vignette_crop" in prep_cfg and not isinstance(prep_cfg["vignette_crop"], bool):
+                raise ConfigError("Field 'model.preprocessing.vignette_crop' must be a boolean")
 
         # 5. Section: training
         train_cfg = cfg["training"]

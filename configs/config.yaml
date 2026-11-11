@@ -20,6 +20,8 @@ model:
     interpolation: "bicubic"
     mean: [0.485, 0.456, 0.406]
     std: [0.229, 0.224, 0.225]
+    hair_removal: false
+    vignette_crop: false
     supported_formats: ["JPEG", "PNG"]
     augmentation:
       horizontal_flip_probability: 0.5

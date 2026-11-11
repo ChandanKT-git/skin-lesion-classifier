@@ -74,3 +74,47 @@ def test_unsupported_decodable_format_raises(tmp_path):
 def test_missing_path_raises_project_error(tmp_path):
     with pytest.raises(DataLoadError, match="does not exist"):
         DINOv2Preprocessor().load_image(tmp_path / "missing.png")
+
+
+def test_hair_removal_flag_and_inpainting(tmp_path):
+    """Verify that hair removal flag triggers DullRazor inpainting and alters dark line pixels."""
+    arr = np.full((250, 250, 3), 200, dtype=np.uint8)
+    # Add dark hair line
+    arr[50:200, 120:123] = 10
+    path = tmp_path / "hair.png"
+    Image.fromarray(arr).save(path)
+
+    # Disabled by default
+    p_off = DINOv2Preprocessor(config={"hair_removal": False})
+    loaded_off = p_off.load_image(path)
+    assert np.array(loaded_off)[100, 121, 0] == 10
+
+    # Enabled
+    p_on = DINOv2Preprocessor(config={"hair_removal": True})
+    loaded_on = p_on.load_image(path)
+    assert np.array(loaded_on)[100, 121, 0] > 100
+
+    # Tensor shape preserved
+    tensor = p_on.validation_transform(path)
+    assert tensor.shape == (3, 224, 224)
+
+
+def test_vignette_crop_flag_and_parity(tmp_path):
+    """Verify vignette crop reduces dimensions and preserves transform parity."""
+    img = Image.new("RGB", (300, 300), color=(100, 150, 200))
+    path = tmp_path / "vignette.png"
+    img.save(path)
+
+    p_vig = DINOv2Preprocessor(config={
+        "vignette_crop": True,
+        "vignette_crop_ratio": 0.8,
+        "hair_removal": True,
+    })
+    loaded = p_vig.load_image(path)
+    assert loaded.size == (240, 240)
+
+    # Verify identical application across validation and inference
+    val_tensor = p_vig.validation_transform(path)
+    inf_tensor = p_vig.inference_transform(path)
+    assert torch.equal(val_tensor, inf_tensor)
+    assert val_tensor.shape == (3, 224, 224)
