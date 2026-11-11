@@ -185,7 +185,7 @@ class DINOv2Trainer:
         self.class_order = list(md_cfg.get("class_order", class_order or DEFAULT_CLASS_ORDER))
         self.min_specificity = float(ck_cfg.get("min_specificity", min_specificity))
 
-        dev_setting = sys_cfg.get("device", device)
+        dev_setting = device if device is not None else sys_cfg.get("device")
         if dev_setting is None:
             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         else:
