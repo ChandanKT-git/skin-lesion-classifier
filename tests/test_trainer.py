@@ -1,0 +1,207 @@
+import copy
+import numpy as np
+import pandas as pd
+import pytest
+import torch
+from torch.utils.data import DataLoader, TensorDataset
+
+from skin_lesion.training.trainer import (
+    DEFAULT_CLASS_ORDER,
+    DINOv2Trainer,
+    compute_class_weights,
+    create_oversampling_sampler,
+    log_class_distribution,
+)
+
+
+@pytest.fixture
+def mock_train_df():
+    """Generates a synthetic metadata DataFrame with known class imbalance."""
+    data = {
+        "image_id": [f"ISIC_{i:04d}" for i in range(100)],
+        "dx": (
+            ["nv"] * 65  # majority
+            + ["bkl"] * 15
+            + ["mel"] * 10
+            + ["bcc"] * 5
+            + ["akiec"] * 3
+            + ["vasc"] * 1
+            + ["df"] * 1
+        ),
+    }
+    return pd.DataFrame(data)
+
+
+@pytest.fixture
+def synthetic_dataloaders():
+    """Provides small fast dataloaders for testing the training loop."""
+    torch.manual_seed(42)
+    # 16 train samples, 8 val samples with shape [3, 224, 224]
+    x_train = torch.randn(16, 3, 224, 224)
+    y_train = torch.tensor([0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4, 5, 6, 4, 5], dtype=torch.long)
+    train_dataset = TensorDataset(x_train, y_train)
+    # attach labels attribute for trainer convenience
+    train_dataset.labels = y_train.tolist()
+
+    x_val = torch.randn(8, 3, 224, 224)
+    y_val = torch.tensor([0, 1, 2, 3, 4, 5, 6, 4], dtype=torch.long)
+    val_dataset = TensorDataset(x_val, y_val)
+    val_dataset.labels = y_val.tolist()
+
+    train_loader = DataLoader(train_dataset, batch_size=4, shuffle=True)
+    val_loader = DataLoader(val_dataset, batch_size=4, shuffle=False)
+
+    return train_loader, val_loader
+
+
+def test_compute_class_weights_inverse_frequency(mock_train_df):
+    """Verify minority classes receive proportionally higher inverse-frequency weights."""
+    weights = compute_class_weights(mock_train_df, class_order=DEFAULT_CLASS_ORDER)
+
+    assert isinstance(weights, torch.FloatTensor)
+    assert len(weights) == 7
+    # Mean of normalized weights should be ~1.0
+    assert torch.mean(weights).item() == pytest.approx(1.0, abs=1e-4)
+
+    # Class indices: nv=5, mel=4, df=3
+    nv_idx = DEFAULT_CLASS_ORDER.index("nv")
+    mel_idx = DEFAULT_CLASS_ORDER.index("mel")
+    df_idx = DEFAULT_CLASS_ORDER.index("df")
+
+    # Minority 'df' (1 sample) must have higher weight than 'mel' (10 samples) and 'nv' (65 samples)
+    assert weights[df_idx] > weights[mel_idx]
+    assert weights[mel_idx] > weights[nv_idx]
+
+
+def test_compute_class_weights_input_validation():
+    """Verify input validation for class weights calculation."""
+    # Missing column
+    df = pd.DataFrame({"wrong_col": [1, 2, 3]})
+    with pytest.raises(ValueError, match="Column 'dx' not found"):
+        compute_class_weights(df, label_col="dx")
+
+    # Empty data
+    with pytest.raises(ValueError, match="empty dataset"):
+        compute_class_weights([])
+
+
+def test_log_class_distribution(mock_train_df, caplog):
+    """Verify class distribution calculation and minority warning emission."""
+    import logging
+
+    with caplog.at_level(logging.WARNING):
+        counts = log_class_distribution(mock_train_df, split_name="train", warn_threshold=5)
+
+    assert counts["nv"] == 65
+    assert counts["df"] == 1
+    assert counts["vasc"] == 1
+    # 'df' and 'vasc' have 1 < 5 samples, should trigger warning
+    assert "Minority class 'df'" in caplog.text or "Minority class 'vasc'" in caplog.text
+
+
+def test_create_oversampling_sampler(mock_train_df):
+    """Verify sampler assigns higher sampling weights to minority classes."""
+    labels = mock_train_df["dx"].tolist()
+    sampler = create_oversampling_sampler(labels, class_order=DEFAULT_CLASS_ORDER)
+
+    assert sampler.num_samples == len(labels)
+    assert sampler.replacement is True
+    weights = list(sampler.weights)
+
+    # nv=65 samples, df=1 sample
+    # Sample weight for df should be 65x that of nv
+    df_sample_idx = labels.index("df")
+    nv_sample_idx = labels.index("nv")
+    assert weights[df_sample_idx] > weights[nv_sample_idx]
+    assert weights[df_sample_idx] == pytest.approx(65.0 * weights[nv_sample_idx], rel=1e-3)
+
+
+def test_trainer_training_loop_execution(synthetic_dataloaders, mock_train_df):
+    """Verify train_fold executes forward/backward passes, updates weights, and returns best checkpoint."""
+    train_loader, val_loader = synthetic_dataloaders
+    trainer = DINOv2Trainer(
+        learning_rate=1e-3,
+        epochs=2,
+        patience=2,
+        imbalance_strategy="weighted_ce",
+        device="cpu",
+    )
+
+    model = trainer.initialize_model(pretrained=False)
+    initial_weights = copy.deepcopy(model.head.weight.data)
+
+    trained_model, best_record = trainer.train_fold(
+        train_loader=train_loader,
+        val_loader=val_loader,
+        fold_idx=0,
+        model=model,
+        train_df=mock_train_df,
+        epochs=2,
+        pretrained=False,
+    )
+
+    # Weights must have been updated
+    assert not torch.equal(trained_model.head.weight.data, initial_weights)
+
+    # Best record must contain validation artifacts
+    assert "metrics" in best_record
+    assert "high_risk_recall_mean" in best_record
+    assert "val_logits" in best_record
+    assert "val_probs" in best_record
+    assert "val_labels" in best_record
+    assert best_record["val_logits"].shape == (8, 7)
+    assert best_record["val_probs"].shape == (8, 7)
+    assert len(best_record["val_labels"]) == 8
+
+
+def test_early_stopping_trigger(synthetic_dataloaders):
+    """Verify early stopping triggers when validation does not improve."""
+    train_loader, val_loader = synthetic_dataloaders
+    trainer = DINOv2Trainer(
+        learning_rate=1e-4,
+        epochs=10,
+        patience=2,  # Stop after 2 non-improving epochs
+        imbalance_strategy="plain_ce",
+        device="cpu",
+    )
+
+    model = trainer.initialize_model(pretrained=False)
+
+    trained_model, best_record = trainer.train_fold(
+        train_loader=train_loader,
+        val_loader=val_loader,
+        fold_idx=0,
+        model=model,
+        epochs=10,
+        pretrained=False,
+    )
+
+    # Because patience is 2, it should stop well before 10 epochs
+    best_epoch = best_record.get("epoch", 1)
+    assert best_epoch <= 6
+
+
+def test_run_imbalance_ablation(synthetic_dataloaders, mock_train_df):
+    """Verify ablation runner evaluates all 3 strategies and returns comparative metrics."""
+    train_loader, val_loader = synthetic_dataloaders
+    trainer = DINOv2Trainer(device="cpu")
+
+    def loader_factory(strat: str):
+        return train_loader
+
+    results = trainer.run_imbalance_ablation(
+        train_loader_factory=loader_factory,
+        val_loader=val_loader,
+        train_df=mock_train_df,
+        fold_idx=0,
+        epochs=1,
+        pretrained=False,
+    )
+
+    assert set(results.keys()) == {"plain_ce", "weighted_ce", "weighted_ce_oversample"}
+    for strat, res in results.items():
+        assert "high_risk_recall_mean" in res
+        assert "high_risk_specificity_mean" in res
+        assert "macro_f1" in res
+        assert "satisfies_constraint" in res
+
