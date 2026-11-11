@@ -23,6 +23,7 @@ from skin_lesion.model.bundle import ModelBundle, save_bundle
 from skin_lesion.model.preprocessor import DINOv2Preprocessor
 from skin_lesion.training.calibration import TemperatureScaler
 from skin_lesion.training.checkpoint import CheckpointSelector
+from skin_lesion.training.oof_recorder import OOFRecorder
 from skin_lesion.training.thresholds import ThresholdOptimizer
 from skin_lesion.training.trainer import (
     DEFAULT_CLASS_ORDER,
@@ -341,15 +342,16 @@ def run_training_pipeline(
     logger.info(f"Exported deployment bundle to: {bundle_path}")
 
     # 5. Export OOF Predictions & Cross-Validation Summary
-    oof_df = pd.DataFrame(all_oof_predictions)
+    recorder = OOFRecorder(
+        class_order=class_order,
+        model_version="0.1.0",
+        expected_records=len(df) if len(fold_indices) == len(outer_folds) else None,
+    )
+    recorder.add_predictions(all_oof_predictions)
     oof_parquet_path = out_dir / "reports" / "oof_predictions.parquet"
-    oof_csv_path = out_dir / "reports" / "oof_predictions.csv"
-    try:
-        oof_df.to_parquet(oof_parquet_path, index=False)
-        logger.info(f"Exported OOF predictions ({len(oof_df)} rows) to: {oof_parquet_path}")
-    except Exception as e:
-        logger.warning(f"Could not write Parquet ({e}); writing CSV fallback.")
-    oof_df.to_csv(oof_csv_path, index=False)
+    recorder.save(oof_parquet_path, save_csv=True)
+    oof_df = recorder.to_dataframe()
+    logger.info(f"Exported validated OOF predictions ({len(oof_df)} rows) to: {oof_parquet_path}")
 
     summary_path = out_dir / "reports" / "cv_summary.json"
     summary_data = {
