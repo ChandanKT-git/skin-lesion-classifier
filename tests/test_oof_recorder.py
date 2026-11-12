@@ -28,6 +28,11 @@ def valid_oof_records():
             "lesion_id": f"HAM_L_{i:04d}",
             "dx": dx,
             "fold_idx": fold_idx,
+            "temperature": 1.0,
+            "high_risk_threshold": 0.4 + 0.1 * fold_idx,
+            "high_risk_val_sensitivity": 0.8,
+            "high_risk_val_specificity": 0.92,
+            "high_risk_specificity_feasible": True,
             "predicted_class": dx,
             "model_version": "0.1.0",
         }
@@ -47,6 +52,8 @@ def test_oof_recorder_schema_and_columns():
     assert "lesion_id" in cols
     assert "dx" in cols
     assert "fold_idx" in cols
+    assert "temperature" in cols
+    assert "high_risk_threshold" in cols
     assert "predicted_class" in cols
     assert "model_version" in cols
 
@@ -151,3 +158,36 @@ def test_oof_recorder_save_and_load_round_trip(valid_oof_records, tmp_path):
     # Load and validate CSV fallback
     csv_df = OOFRecorder.load(tmp_path / "reports" / "oof_predictions.csv", expected_records=14)
     assert len(csv_df) == 14
+
+
+def test_exact_full_run_coverage_rejects_missing_unexpected_and_duplicate_ids(valid_oof_records):
+    recorder = OOFRecorder()
+    recorder.add_predictions(valid_oof_records)
+    expected = pd.DataFrame({
+        "image_id": [row["image_id"] for row in valid_oof_records],
+        "lesion_id": [row["lesion_id"] for row in valid_oof_records],
+    })
+    assert len(recorder.validate_exact_coverage(expected)) == len(expected)
+
+    missing = expected.iloc[:-1].copy()
+    with pytest.raises(TrainingError, match="coverage mismatch"):
+        recorder.validate_exact_coverage(missing)
+
+    unexpected = expected.copy()
+    unexpected.loc[0, "image_id"] = "unknown-image"
+    with pytest.raises(TrainingError, match="coverage mismatch"):
+        recorder.validate_exact_coverage(unexpected)
+
+    duplicate = pd.concat([expected, expected.iloc[[0]]], ignore_index=True)
+    with pytest.raises(TrainingError, match="unique"):
+        recorder.validate_exact_coverage(duplicate)
+
+
+def test_oof_rejects_lesion_assigned_to_multiple_outer_folds(valid_oof_records):
+    records = [dict(row) for row in valid_oof_records]
+    records[1]["lesion_id"] = records[0]["lesion_id"]
+    records[1]["fold_idx"] = 1 - records[0]["fold_idx"]
+    recorder = OOFRecorder()
+    recorder.add_predictions(records)
+    with pytest.raises(TrainingError, match="lesion_id appears in multiple"):
+        recorder.validate()

@@ -58,6 +58,90 @@ class ThresholdOptimizer:
 
         return probs_np, labels_np
 
+    def fit_combined_high_risk_threshold(
+        self,
+        probs: Union[np.ndarray, torch.Tensor],
+        labels: Union[np.ndarray, torch.Tensor],
+        class_names: List[str],
+        min_specificity: float = 0.90,
+    ) -> Dict[str, Any]:
+        """Fit a pooled high-risk score threshold on validation data only.
+
+        Select maximum sensitivity among thresholds meeting the specificity floor;
+        ties prefer higher specificity, then the higher threshold. When there are no
+        negatives, specificity is undefined and the maximum-sensitivity threshold is
+        returned with ``specificity_feasible=False``.
+        """
+        raw_labels = labels.detach().cpu().numpy() if isinstance(labels, torch.Tensor) else np.asarray(labels)
+        if raw_labels.ndim != 1 or not np.issubdtype(raw_labels.dtype, np.integer):
+            raise ValueError("Validation labels must be a one-dimensional integer sequence.")
+        probs_np, labels_np = self._to_numpy(probs, labels)
+        if probs_np.ndim != 2 or labels_np.ndim != 1 or len(class_names) != probs_np.shape[1]:
+            raise ValueError("class_names must match the probability columns.")
+        if np.any((probs_np < 0.0) | (probs_np > 1.0)) or not np.allclose(
+            probs_np.sum(axis=1), 1.0, atol=1e-3
+        ):
+            raise ValueError("Validation probabilities must be in [0, 1] and sum to 1 per row.")
+        if not np.issubdtype(labels_np.dtype, np.integer) or np.any(
+            (labels_np < 0) | (labels_np >= probs_np.shape[1])
+        ):
+            raise ValueError("Validation labels must be valid integer class indices.")
+        if not 0.0 <= min_specificity <= 1.0:
+            raise ValueError("min_specificity must be in [0, 1].")
+        indices = [class_names.index(name) for name in self.high_risk_classes if name in class_names]
+        if len(indices) != len(self.high_risk_classes):
+            raise ValueError("Every high-risk class must appear in class_names.")
+
+        y_true = np.isin(labels_np, indices)
+        scores = probs_np[:, indices].sum(axis=1)
+        positives = int(y_true.sum())
+        negatives = len(y_true) - positives
+        if len(y_true) == 0:
+            raise ValueError("Cannot fit a high-risk threshold on empty validation data.")
+
+        # nextafter(max_score, +inf) is a finite, deterministic all-negative cutoff.
+        thresholds = np.unique(np.r_[scores, np.nextafter(float(scores.max()), np.inf)])
+        candidates = []
+        for threshold in thresholds:
+            predicted = scores >= threshold
+            sensitivity = float((predicted & y_true).sum() / positives) if positives else None
+            specificity = float((~predicted & ~y_true).sum() / negatives) if negatives else None
+            candidates.append((float(threshold), sensitivity, specificity))
+
+        if negatives:
+            feasible = [item for item in candidates if item[2] is not None and item[2] >= min_specificity]
+        else:
+            feasible = []
+        if feasible:
+            threshold, sensitivity, specificity = max(
+                feasible,
+                key=lambda item: (
+                    -1.0 if item[1] is None else item[1],
+                    -1.0 if item[2] is None else item[2],
+                    item[0],
+                ),
+            )
+            specificity_feasible = True
+        else:
+            threshold, sensitivity, specificity = max(
+                candidates,
+                key=lambda item: (
+                    -1.0 if item[1] is None else item[1],
+                    -1.0 if item[2] is None else item[2],
+                    item[0],
+                ),
+            )
+            specificity_feasible = False
+        return {
+            "threshold": threshold,
+            "sensitivity": sensitivity,
+            "specificity": specificity,
+            "min_specificity": float(min_specificity),
+            "specificity_feasible": specificity_feasible,
+            "positive_count": positives,
+            "negative_count": negatives,
+        }
+
     def fit_high_risk_thresholds(
         self,
         probs: Union[np.ndarray, torch.Tensor],

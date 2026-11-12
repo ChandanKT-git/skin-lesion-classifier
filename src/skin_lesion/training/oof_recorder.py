@@ -31,7 +31,11 @@ class OOFRecorder:
 
     @property
     def required_columns(self) -> List[str]:
-        cols = ["image_id", "lesion_id", "dx", "fold_idx"]
+        cols = [
+            "image_id", "lesion_id", "dx", "fold_idx", "temperature",
+            "high_risk_threshold", "high_risk_val_sensitivity",
+            "high_risk_val_specificity", "high_risk_specificity_feasible",
+        ]
         cols += [f"logits_{c}" for c in self.class_order]
         cols += [f"prob_{c}" for c in self.class_order]
         cols += ["predicted_class", "model_version"]
@@ -82,8 +86,10 @@ class OOFRecorder:
             raise TrainingError(f"OOF predictions missing required columns: {sorted(missing_cols)}")
 
         # 2. No null or NaN values in mandatory fields
-        if frame[self.required_columns].isna().any().any():
-            null_cols = frame[self.required_columns].columns[frame[self.required_columns].isna().any()].tolist()
+        nullable = {"high_risk_val_sensitivity", "high_risk_val_specificity"}
+        checked_columns = [column for column in self.required_columns if column not in nullable]
+        if frame[checked_columns].isna().any().any():
+            null_cols = frame[checked_columns].columns[frame[checked_columns].isna().any()].tolist()
             raise TrainingError(f"OOF predictions contain null or NaN values in columns: {null_cols}")
 
         # 3. Exactly zero duplicate image_ids
@@ -92,6 +98,12 @@ class OOFRecorder:
             raise TrainingError(
                 f"Duplicate image_id entries ({len(duplicate_ids)}) detected in OOF predictions: {duplicate_ids[:10]}"
             )
+
+        fold_values = pd.to_numeric(frame["fold_idx"], errors="coerce").to_numpy(dtype=np.float64)
+        if not np.isfinite(fold_values).all() or np.any(fold_values < 0) or np.any(
+            fold_values != np.floor(fold_values)
+        ):
+            raise TrainingError("OOF fold_idx values must be finite non-negative integers.")
 
         # 4. Exact coverage validation
         if self.expected_records is not None and len(frame) != self.expected_records:
@@ -132,7 +144,70 @@ class OOFRecorder:
         if invalid_dx:
             raise TrainingError(f"Invalid diagnostic class labels in dx: {sorted(invalid_dx)}")
 
+        for column in (
+            "temperature", "high_risk_threshold", "high_risk_val_sensitivity",
+            "high_risk_val_specificity",
+        ):
+            converted = pd.to_numeric(frame[column], errors="coerce")
+            values = converted.to_numpy(dtype=np.float64)
+            invalid_parse = converted.isna() & ~frame[column].isna()
+            if invalid_parse.any() or np.isinf(values).any():
+                raise TrainingError(f"OOF provenance column '{column}' contains non-finite values.")
+            if column == "temperature" and (np.isnan(values).any() or np.any(values <= 0)):
+                raise TrainingError("OOF temperatures must be finite and positive.")
+            if column == "high_risk_threshold" and (np.isnan(values).any() or np.any(values < 0)):
+                raise TrainingError("OOF high-risk thresholds must be finite and non-negative.")
+            finite_values = values[~np.isnan(values)]
+            if column in {"high_risk_val_sensitivity", "high_risk_val_specificity"} and np.any(
+                (finite_values < 0.0) | (finite_values > 1.0)
+            ):
+                raise TrainingError(f"OOF provenance column '{column}' must be in [0, 1] or null.")
+
+        for fold_idx, fold in frame.groupby("fold_idx", sort=False):
+            for column in (
+                "temperature", "high_risk_threshold", "high_risk_val_sensitivity",
+                "high_risk_val_specificity", "high_risk_specificity_feasible",
+            ):
+                if fold[column].nunique(dropna=False) != 1:
+                    raise TrainingError(
+                        f"OOF fold {fold_idx} has inconsistent fold-level provenance in '{column}'."
+                    )
+            if bool(fold["high_risk_specificity_feasible"].iloc[0]):
+                validation_specificity = fold["high_risk_val_specificity"].iloc[0]
+                if pd.isna(validation_specificity) or float(validation_specificity) < 0.90 - 1e-12:
+                    raise TrainingError(
+                        f"OOF fold {fold_idx} claims a feasible specificity constraint below 0.90."
+                    )
+        if frame.groupby("lesion_id")["fold_idx"].nunique().gt(1).any():
+            raise TrainingError("A lesion_id appears in multiple outer-test folds.")
+        if not frame["high_risk_specificity_feasible"].isin([True, False, 0, 1]).all():
+            raise TrainingError("OOF high_risk_specificity_feasible must be boolean.")
+
         return frame
+
+    def validate_exact_coverage(self, expected: pd.DataFrame) -> pd.DataFrame:
+        """Validate full-run OOF identity and lesion mapping against source records."""
+        actual = self.validate()
+        if not {"image_id", "lesion_id"}.issubset(expected.columns):
+            raise TrainingError("Expected source records must contain image_id and lesion_id.")
+        source = expected[["image_id", "lesion_id"]].copy()
+        if source.isna().any().any() or source["image_id"].duplicated().any():
+            raise TrainingError("Source image_id and lesion_id values must be non-null; image IDs must be unique.")
+        actual_ids = set(actual["image_id"])
+        expected_ids = set(source["image_id"])
+        missing = expected_ids - actual_ids
+        unexpected = actual_ids - expected_ids
+        if missing or unexpected:
+            raise TrainingError(
+                f"OOF image-ID coverage mismatch: missing={sorted(missing)[:10]}, "
+                f"unexpected={sorted(unexpected)[:10]}."
+            )
+        expected_lesions = source.set_index("image_id")["lesion_id"]
+        actual_lesions = actual.set_index("image_id")["lesion_id"]
+        mismatched = expected_lesions.index[expected_lesions != actual_lesions]
+        if len(mismatched):
+            raise TrainingError(f"OOF lesion_id does not match source data for IDs: {list(mismatched[:10])}.")
+        return actual
 
     def save(self, path: Union[str, Path], save_csv: bool = True) -> Path:
         """Validates and serializes OOF predictions to Parquet (and CSV)."""

@@ -44,6 +44,7 @@ def evaluate_test_fold(
     device: torch.device,
     class_order: Sequence[str],
     fold_idx: int,
+    high_risk_policy: Dict[str, Any],
 ) -> List[Dict[str, Any]]:
     """Evaluates held-out outer test fold, returning raw logits, calibrated probabilities, and metadata."""
     model.eval()
@@ -78,6 +79,11 @@ def evaluate_test_fold(
                     "lesion_id": lesion_ids[i],
                     "dx": dx_list[i],
                     "fold_idx": fold_idx,
+                    "temperature": float(scaler.temperature),
+                    "high_risk_threshold": float(high_risk_policy["threshold"]),
+                    "high_risk_val_sensitivity": high_risk_policy["sensitivity"],
+                    "high_risk_val_specificity": high_risk_policy["specificity"],
+                    "high_risk_specificity_feasible": bool(high_risk_policy["specificity_feasible"]),
                     "predicted_class": class_order[pred_idx],
                 }
                 for c_idx, c_name in enumerate(class_order):
@@ -246,8 +252,19 @@ def run_training_pipeline(
             high_risk_classes=high_risk_classes,
             min_specificity=min_specificity,
         )
+        combined_high_risk_policy = opt.fit_combined_high_risk_threshold(
+            calibrated_val_probs,
+            val_labels,
+            class_order,
+            min_specificity=0.90,
+        )
         high_risk_thresholds = opt.fit_high_risk_thresholds(calibrated_val_probs, val_labels, class_order)
         global_threshold = opt.fit_global_threshold(calibrated_val_probs, val_labels)
+        logger.info(
+            f"[Fold {f_idx}] Combined high-risk threshold: {combined_high_risk_policy['threshold']:.6f}, "
+            f"validation specificity: {combined_high_risk_policy['specificity']} "
+            f"(feasible={combined_high_risk_policy['specificity_feasible']})"
+        )
         logger.info(f"[Fold {f_idx}] Tuned Risk Thresholds: {high_risk_thresholds}, Global Cutoff: {global_threshold:.4f}")
 
         # Predict on held-out outer test fold (OOF generation)
@@ -258,6 +275,7 @@ def run_training_pipeline(
             device=device,
             class_order=class_order,
             fold_idx=f_idx,
+            high_risk_policy=combined_high_risk_policy,
         )
         all_oof_predictions.extend(test_predictions)
 
@@ -270,6 +288,7 @@ def run_training_pipeline(
                 "temperature": temperature,
                 "high_risk_thresholds": high_risk_thresholds,
                 "global_confidence_threshold": global_threshold,
+                "high_risk_policy": combined_high_risk_policy,
                 "metrics": best_record.get("metrics", {}),
                 "config_hash": config_hash,
             },
@@ -283,6 +302,7 @@ def run_training_pipeline(
             "temperature": temperature,
             "high_risk_thresholds": high_risk_thresholds,
             "global_confidence_threshold": global_threshold,
+            "high_risk_policy": combined_high_risk_policy,
             "metrics": best_record.get("metrics", {}),
             "high_risk_recall_mean": best_record.get("high_risk_recall_mean", 0.0),
             "high_risk_specificity_mean": best_record.get("high_risk_specificity_mean", 0.0),
@@ -342,12 +362,19 @@ def run_training_pipeline(
     logger.info(f"Exported deployment bundle to: {bundle_path}")
 
     # 5. Export OOF Predictions & Cross-Validation Summary
+    is_full_five_fold_run = (
+        fold_override is None and len(outer_folds) == 5 and len(fold_indices) == 5
+    )
     recorder = OOFRecorder(
         class_order=class_order,
         model_version="0.1.0",
-        expected_records=len(df) if len(fold_indices) == len(outer_folds) else None,
+        expected_records=len(df) if is_full_five_fold_run else None,
     )
     recorder.add_predictions(all_oof_predictions)
+    if is_full_five_fold_run:
+        recorder.validate_exact_coverage(df)
+    else:
+        recorder.validate()
     oof_parquet_path = out_dir / "reports" / "oof_predictions.parquet"
     recorder.save(oof_parquet_path, save_csv=True)
     oof_df = recorder.to_dataframe()
@@ -359,6 +386,8 @@ def run_training_pipeline(
         "config_hash": config_hash,
         "deployed_fold_idx": deployed_fold_idx,
         "n_folds_executed": len(fold_results),
+        "oof_run_scope": "full_five_fold" if is_full_five_fold_run else "partial_fold_run",
+        "oof_coverage_validation": "exact_source_image_id_set" if is_full_five_fold_run else "not_applicable_to_partial_run",
         "folds": [
             {
                 "fold_idx": fr["fold_idx"],
@@ -368,6 +397,7 @@ def run_training_pipeline(
                 "temperature": fr["temperature"],
                 "high_risk_thresholds": fr["high_risk_thresholds"],
                 "global_confidence_threshold": fr["global_confidence_threshold"],
+                "high_risk_policy": fr["high_risk_policy"],
             }
             for fr in fold_results
         ],

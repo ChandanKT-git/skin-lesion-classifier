@@ -3,12 +3,14 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 
 from skin_lesion.exceptions import TrainingError
 from skin_lesion.evaluation.oof import OOFEvaluator
 from skin_lesion.training.calibration import TemperatureScaler
 from skin_lesion.training.oof_recorder import DEFAULT_CLASS_ORDER
 from scripts.evaluate import main as evaluate_main
+from scripts.train import evaluate_test_fold
 
 
 def make_oof_frame(lesions_per_class=4):
@@ -26,7 +28,12 @@ def make_oof_frame(lesions_per_class=4):
                     "image_id": f"img-{class_idx}-{lesion_idx}-{image_idx}",
                     "lesion_id": f"lesion-{class_idx}-{lesion_idx}",
                     "dx": label,
-                    "fold_idx": image_idx,
+                    "fold_idx": lesion_idx % 2,
+                    "temperature": 2.0,
+                    "high_risk_threshold": 0.35 if lesion_idx % 2 == 0 else 0.65,
+                    "high_risk_val_sensitivity": 0.80,
+                    "high_risk_val_specificity": 0.92,
+                    "high_risk_specificity_feasible": True,
                     "predicted_class": DEFAULT_CLASS_ORDER[int(calibrated.argmax())],
                     "model_version": "synthetic",
                 }
@@ -56,7 +63,7 @@ def test_oof_metrics_include_confusion_roc_pr_f1_and_priority_order():
     assert 0.0 <= report["macro_f1"] <= 1.0
     assert 0.0 <= report["weighted_f1"] <= 1.0
     assert report["mel_nv_confusion"]["rate"] is not None
-    assert "image-weighted pooled sensitivity" in report["metric_definitions"]["high_risk_sensitivity_at_90_specificity"]
+    assert "Pool outer-test decisions image-wise" in report["metric_definitions"]["high_risk_sensitivity_at_90_specificity"]
 
 
 def test_ece_uses_raw_logits_before_and_saved_probabilities_after_scaling():
@@ -80,9 +87,35 @@ def test_ece_uses_raw_logits_before_and_saved_probabilities_after_scaling():
 def test_high_risk_operating_point_uses_combined_probability_and_at_least_90_specificity():
     report = OOFEvaluator().compute_metrics(make_oof_frame())
     operating_point = report["high_risk_vs_benign_sensitivity_at_90_specificity"]
-    assert operating_point["sensitivity"] is not None
-    assert operating_point["specificity"] >= 0.90
-    assert operating_point["threshold"] is not None
+    assert operating_point["threshold_source"] == "corresponding fold inner-validation predictions and labels"
+    assert len(operating_point["folds"]) == 2
+    assert [fold["threshold"] for fold in operating_point["folds"]] == [0.35, 0.65]
+    assert operating_point["pooled_outer_test"]["sensitivity"] is not None
+    assert operating_point["pooled_outer_test"]["specificity"] is not None
+
+
+def test_outer_test_labels_do_not_select_or_change_fold_thresholds():
+    frame = make_oof_frame()
+    first = OOFEvaluator().compute_metrics(frame)["high_risk_vs_benign_sensitivity_at_90_specificity"]
+    changed = frame.copy()
+    changed["dx"] = changed["dx"].map(lambda label: "nv" if label != "nv" else "mel")
+    second = OOFEvaluator().compute_metrics(changed)["high_risk_vs_benign_sensitivity_at_90_specificity"]
+    assert [x["threshold"] for x in first["folds"]] == [x["threshold"] for x in second["folds"]]
+    assert first["threshold_source"] == second["threshold_source"]
+
+
+def test_fold_threshold_decisions_and_pooled_metrics_use_row_fold_policy():
+    frame = make_oof_frame()
+    report = OOFEvaluator().compute_metrics(frame)
+    result = report["high_risk_vs_benign_sensitivity_at_90_specificity"]
+    high_risk = frame["dx"].isin(["mel", "bcc", "akiec"]).to_numpy()
+    scores = frame[[f"prob_{c}" for c in ("mel", "bcc", "akiec")]].sum(axis=1).to_numpy()
+    decisions = scores >= frame["high_risk_threshold"].to_numpy()
+    expected_sensitivity = (decisions & high_risk).sum() / high_risk.sum()
+    expected_specificity = ((~decisions) & (~high_risk)).sum() / (~high_risk).sum()
+    assert result["pooled_outer_test"]["sensitivity"] == pytest.approx(expected_sensitivity)
+    assert result["pooled_outer_test"]["specificity"] == pytest.approx(expected_specificity)
+    assert result["folds"][0]["threshold"] != result["folds"][1]["threshold"]
 
 
 def test_lesion_bootstrap_retains_all_images_and_is_reproducible():
@@ -143,6 +176,43 @@ def test_evaluator_does_not_fit_temperature_scaler():
     evaluator = OOFEvaluator()
     evaluator._calibrator.fit = lambda *_: (_ for _ in ()).throw(AssertionError("fit called"))
     assert evaluator.compute_metrics(make_oof_frame())["sample_count"] == len(make_oof_frame())
+
+
+def test_oof_calibration_provenance_must_match_raw_logits():
+    frame = make_oof_frame()
+    frame["temperature"] = 3.0
+    with pytest.raises(TrainingError, match="do not match logits and fold temperatures"):
+        OOFEvaluator().compute_metrics(frame)
+
+
+def test_outer_test_fold_records_its_temperature_and_validation_policy():
+    class FixedLogitModel(torch.nn.Module):
+        def forward(self, images):
+            return torch.tensor([[0.0, 0.0, 0.0, 0.0, 2.0, 1.0, 0.0]], dtype=torch.float32)
+
+    batch = {
+        "image": torch.zeros((1, 3, 224, 224)),
+        "label": torch.tensor([4]),
+        "image_id": ["outer-image"],
+        "lesion_id": ["outer-lesion"],
+        "dx": ["mel"],
+    }
+    scaler = TemperatureScaler(temperature=2.0)
+    policy = {
+        "threshold": 0.6,
+        "sensitivity": 0.75,
+        "specificity": 0.92,
+        "specificity_feasible": True,
+    }
+    row = evaluate_test_fold(
+        FixedLogitModel(), [batch], scaler, torch.device("cpu"), DEFAULT_CLASS_ORDER, 3, policy
+    )[0]
+    score = sum(row[f"prob_{name}"] for name in ("mel", "bcc", "akiec"))
+    assert row["fold_idx"] == 3
+    assert row["temperature"] == 2.0
+    assert row["high_risk_threshold"] == 0.6
+    assert row["high_risk_val_specificity"] == 0.92
+    assert (score >= row["high_risk_threshold"]) is False
 
 
 def test_evaluation_cli_exports_synthetic_oof_report(tmp_path):

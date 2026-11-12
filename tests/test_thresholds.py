@@ -107,6 +107,29 @@ def test_fit_global_threshold():
     assert "conclusive_accuracy" in optimizer.global_threshold_metadata
 
 
+def test_combined_high_risk_threshold_is_validation_fitted_with_specificity_tiebreak():
+    optimizer = ThresholdOptimizer()
+    labels = np.array([4, 4, 5, 5, 5, 5])
+    high_risk_scores = [0.8, 0.2, 0.3, 0.1, 0.25, 0.15]
+    probs = np.zeros((len(labels), 7))
+    probs[:, 4] = high_risk_scores
+    probs[:, 5] = 1.0 - probs[:, 4]
+    policy = optimizer.fit_combined_high_risk_threshold(probs, labels, CLASS_NAMES)
+    assert policy["specificity_feasible"] is True
+    assert policy["specificity"] >= 0.90
+    assert policy["sensitivity"] == pytest.approx(0.5)
+
+
+def test_combined_threshold_reports_undefined_specificity_when_no_validation_negatives():
+    optimizer = ThresholdOptimizer()
+    probs = np.full((2, 7), 1.0 / 7)
+    labels = np.array([0, 4])  # both labels are in the configured high-risk set
+    policy = optimizer.fit_combined_high_risk_threshold(probs, labels, CLASS_NAMES)
+    assert policy["specificity"] is None
+    assert policy["specificity_feasible"] is False
+    assert policy["sensitivity"] == 1.0
+
+
 def test_threshold_optimizer_input_validation_errors():
     optimizer = ThresholdOptimizer()
 

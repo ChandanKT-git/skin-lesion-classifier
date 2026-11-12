@@ -88,6 +88,14 @@ class OOFEvaluator:
         probs = validated[[f"prob_{c}" for c in self.class_order]].to_numpy(dtype=np.float64)
         if np.any((probs < 0.0) | (probs > 1.0)):
             raise TrainingError("OOF probabilities must be in [0, 1].")
+        logits = validated[[f"logits_{c}" for c in self.class_order]].to_numpy(dtype=np.float64)
+        temperatures = validated["temperature"].to_numpy(dtype=np.float64)
+        scaled = logits / temperatures[:, None]
+        scaled -= scaled.max(axis=1, keepdims=True)
+        expected_probs = np.exp(scaled)
+        expected_probs /= expected_probs.sum(axis=1, keepdims=True)
+        if not np.allclose(probs, expected_probs, rtol=1e-5, atol=1e-6):
+            raise TrainingError("OOF calibrated probabilities do not match logits and fold temperatures.")
         return validated
 
     def _ordered_metric_dict(self, values: Dict[str, Any]) -> Dict[str, Any]:
@@ -113,6 +121,7 @@ class OOFEvaluator:
         labels: np.ndarray,
         probs: np.ndarray,
         raw_probs: Optional[np.ndarray] = None,
+        oof_frame: Optional[pd.DataFrame] = None,
     ) -> Dict[str, Any]:
         predictions = probs.argmax(axis=1)
         labels_report = [self.class_order.index(c) for c in self.report_class_order]
@@ -180,26 +189,58 @@ class OOFEvaluator:
                 }
 
         high_risk_idx = [self.class_order.index(c) for c in self.high_risk_classes]
-        is_high_risk = np.isin(labels, high_risk_idx).astype(np.int64)
+        is_high_risk = np.isin(labels, high_risk_idx)
         high_risk_score = probs[:, high_risk_idx].sum(axis=1)
-        if is_high_risk.min() == is_high_risk.max():
+        if oof_frame is None:
             sensitivity_at_90 = {
+                "aggregation_method": "unavailable_without_fold_validation_policy",
+                "threshold_source": None,
                 "sensitivity": None,
                 "specificity": None,
-                "threshold": None,
+                "folds": [],
             }
         else:
-            fpr, tpr, thresholds = roc_curve(
-                is_high_risk, high_risk_score, drop_intermediate=False
-            )
-            specificity = 1.0 - fpr
-            eligible = np.flatnonzero(specificity >= 0.90 - 1e-12)
-            best = max(eligible, key=lambda i: (tpr[i], specificity[i]))
-            threshold = float(thresholds[best])
+            thresholds = oof_frame["high_risk_threshold"].to_numpy(dtype=np.float64)
+            decisions = high_risk_score >= thresholds
+
+            def binary_metrics(mask: np.ndarray) -> Dict[str, Optional[float]]:
+                actual = is_high_risk[mask]
+                predicted = decisions[mask]
+                positives = int(actual.sum())
+                negatives = len(actual) - positives
+                tp = int(np.logical_and(actual, predicted).sum())
+                tn = int(np.logical_and(~actual, ~predicted).sum())
+                return {
+                    "sensitivity": tp / positives if positives else None,
+                    "specificity": tn / negatives if negatives else None,
+                    "high_risk_support": positives,
+                    "benign_support": negatives,
+                }
+
+            fold_reports = []
+            for fold_idx, fold in oof_frame.groupby("fold_idx", sort=True):
+                mask = oof_frame["fold_idx"].to_numpy() == fold_idx
+                fold_metrics = binary_metrics(mask)
+                fold_reports.append({
+                    "fold_idx": int(fold_idx),
+                    "threshold": float(fold["high_risk_threshold"].iloc[0]),
+                    "temperature": float(fold["temperature"].iloc[0]),
+                    "validation_sensitivity": fold["high_risk_val_sensitivity"].iloc[0],
+                    "validation_specificity": fold["high_risk_val_specificity"].iloc[0],
+                    "specificity_constraint_feasible": bool(
+                        fold["high_risk_specificity_feasible"].iloc[0]
+                    ),
+                    **fold_metrics,
+                })
             sensitivity_at_90 = {
-                "sensitivity": float(tpr[best]),
-                "specificity": float(specificity[best]),
-                "threshold": threshold if np.isfinite(threshold) else None,
+                "aggregation_method": (
+                    "pool outer-test OOF decisions after applying each row's fold-specific "
+                    "inner-validation-selected threshold; fold metrics are also reported"
+                ),
+                "threshold_source": "corresponding fold inner-validation predictions and labels",
+                "specificity_constraint": 0.90,
+                "pooled_outer_test": binary_metrics(np.ones(len(labels), dtype=bool)),
+                "folds": fold_reports,
             }
 
         mel_idx = self.class_order.index("mel") if "mel" in self.class_order else None
@@ -235,10 +276,12 @@ class OOFEvaluator:
                 "pr_auc": "one-vs-rest average precision (stepwise PR AUC) calculated per image",
                 "mel_nv_confusion_rate": "(true mel predicted nv + true nv predicted mel) / (true mel + true nv); directional rates are also reported",
                 "high_risk_sensitivity_at_90_specificity": (
-                    "Pool images into positive=dx in high_risk_classes and negative=all other dx; "
-                    "score=sum of calibrated high-risk probabilities; choose the ROC threshold "
-                    "with maximum sensitivity among thresholds with specificity >= 0.90. "
-                    "This is image-weighted pooled sensitivity, not a mean across classes or lesions."
+                    "For each fold, choose a threshold on inner-validation data maximizing "
+                    "sensitivity subject to specificity >= 0.90; ties prefer higher specificity, "
+                    "then higher threshold. Apply that fixed threshold to the fold's outer-test "
+                    "rows. Positive=dx in high_risk_classes, negative=all other dx, score=sum of "
+                    "calibrated high-risk probabilities. Pool outer-test decisions image-wise; "
+                    "outer-test specificity is measured and is not constrained to equal 0.90."
                 ),
                 "ece": "top-label expected calibration error with equal-width confidence bins",
             },
@@ -268,7 +311,7 @@ class OOFEvaluator:
             shifted = raw_logits - raw_logits.max(axis=1, keepdims=True)
             exponentials = np.exp(shifted)
             raw = exponentials / exponentials.sum(axis=1, keepdims=True)
-            return self._metrics_from_arrays(y, calibrated, raw)
+            return self._metrics_from_arrays(y, calibrated, raw, frame)
 
         if probs is None:
             raise ValueError("probs is required when labels is not an OOF DataFrame.")
