@@ -7,6 +7,8 @@ import pandas as pd
 from PIL import Image
 import pytest
 import torch
+import yaml
+from torch.utils.data import WeightedRandomSampler
 
 # Ensure repository root is on sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -48,12 +50,34 @@ def mini_synthetic_dataset(tmp_path):
     return pd.DataFrame(records)
 
 
-def test_run_training_pipeline_mini_cv(mini_synthetic_dataset, tmp_path):
+def test_run_training_pipeline_mini_cv(mini_synthetic_dataset, tmp_path, monkeypatch):
     """Verify 2-fold CV executes end-to-end, selects best bundle, and exports artifacts."""
+    import scripts.train as train_script
+
     out_dir = tmp_path / "artifacts"
+    config = yaml.safe_load(Path("configs/config.yaml").read_text(encoding="utf-8"))
+    config["training"]["imbalance_strategy"] = "weighted_ce_oversample"
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    training_loaders = []
+    test_loaders = []
+    original_train_fold = train_script.DINOv2Trainer.train_fold
+    original_evaluate_test_fold = train_script.evaluate_test_fold
+
+    def capture_train_fold(self, train_loader, val_loader, *args, **kwargs):
+        training_loaders.append((train_loader, val_loader, kwargs["train_df"].copy()))
+        return original_train_fold(self, train_loader, val_loader, *args, **kwargs)
+
+    def capture_test_fold(*args, **kwargs):
+        test_loaders.append(kwargs["test_loader"])
+        return original_evaluate_test_fold(*args, **kwargs)
+
+    monkeypatch.setattr(train_script.DINOv2Trainer, "train_fold", capture_train_fold)
+    monkeypatch.setattr(train_script, "evaluate_test_fold", capture_test_fold)
 
     results = run_training_pipeline(
-        config_path="configs/config.yaml",
+        config_path=config_path,
         dataset_df=mini_synthetic_dataset,
         output_dir=out_dir,
         n_folds_override=2,
@@ -62,6 +86,14 @@ def test_run_training_pipeline_mini_cv(mini_synthetic_dataset, tmp_path):
         device_override="cpu",
         pretrained=False,
     )
+
+    assert len(training_loaders) == len(test_loaders) == 2
+    for train_loader, val_loader, train_df in training_loaders:
+        assert isinstance(train_loader.sampler, WeightedRandomSampler)
+        assert len(train_loader.sampler.weights) == len(train_df)
+        assert [row["dx"] for row in train_loader.dataset.records] == train_df["dx"].tolist()
+        assert not isinstance(val_loader.sampler, WeightedRandomSampler)
+    assert all(not isinstance(loader.sampler, WeightedRandomSampler) for loader in test_loaders)
 
     # 1. Deployment model bundle verified
     bundle_path = Path(results["deployment_bundle_path"])

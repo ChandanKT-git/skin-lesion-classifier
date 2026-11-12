@@ -3,7 +3,8 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
-from torch.utils.data import DataLoader, TensorDataset
+from torch.utils.data import DataLoader, TensorDataset, WeightedRandomSampler
+from skin_lesion.exceptions import TrainingError
 
 from skin_lesion.training.trainer import (
     DEFAULT_CLASS_ORDER,
@@ -116,6 +117,77 @@ def test_create_oversampling_sampler(mock_train_df):
     assert weights[df_sample_idx] == pytest.approx(65.0 * weights[nv_sample_idx], rel=1e-3)
 
 
+@pytest.mark.parametrize(
+    "labels_input",
+    [lambda values: values, pd.Series, lambda values: np.asarray(values)],
+    ids=["list", "series", "numpy-array"],
+)
+def test_oversampling_sampler_supports_sequences_with_expected_weights(labels_input):
+    labels = ["nv", "nv", "mel", "bcc"]
+    sampler = create_oversampling_sampler(
+        labels_input(labels),
+        class_order=DEFAULT_CLASS_ORDER,
+    )
+
+    assert isinstance(sampler, WeightedRandomSampler)
+    assert sampler.num_samples == len(labels)
+    assert sampler.replacement is True
+    weights = sampler.weights.tolist()
+    assert weights == pytest.approx([0.5, 0.5, 1.0, 1.0])
+
+
+@pytest.mark.parametrize(
+    ("strategy", "expected_weighted", "oversample"),
+    [("plain_ce", False, False), ("weighted_ce", True, False),
+     ("weighted_ce_oversample", True, True)],
+)
+def test_train_fold_uses_configured_imbalance_strategy(
+    strategy, expected_weighted, oversample, monkeypatch
+):
+    train_labels = ["nv", "nv", "mel", "bcc"]
+    train_df = pd.DataFrame({"dx": train_labels})
+    dataset = TensorDataset(torch.zeros(4, 2), torch.tensor([5, 5, 4, 1]))
+    sampler = create_oversampling_sampler(train_labels) if oversample else None
+    train_loader = DataLoader(dataset, batch_size=2, sampler=sampler)
+    val_loader = DataLoader(TensorDataset(torch.zeros(2, 2), torch.tensor([4, 5])), batch_size=2)
+    trainer = DINOv2Trainer(device="cpu")
+    model = torch.nn.Linear(2, 7)
+    seen = {}
+
+    def capture_epoch(_model, _loader, criterion, _optimizer):
+        seen["criterion"] = criterion
+        return 0.0
+
+    trainer._train_one_epoch = capture_epoch
+    trainer._evaluate = lambda *_: (
+        1.0, np.zeros((2, 7)), np.full((2, 7), 1 / 7), np.array([4, 5])
+    )
+    trainer.train_fold(
+        train_loader, val_loader, model=model,
+        train_df=train_df if expected_weighted else None,
+        imbalance_strategy=strategy, epochs=1,
+    )
+
+    criterion = seen["criterion"]
+    assert (criterion.weight is not None) is expected_weighted
+    assert isinstance(train_loader.sampler, WeightedRandomSampler) is oversample
+    assert not isinstance(val_loader.sampler, WeightedRandomSampler)
+    if expected_weighted:
+        expected = compute_class_weights(train_df)
+        assert torch.allclose(criterion.weight, expected)
+
+
+@pytest.mark.parametrize("strategy", ["weighted_ce", "weighted_ce_oversample"])
+def test_weighted_strategy_requires_training_labels(strategy):
+    loader = DataLoader(TensorDataset(torch.zeros(2, 2), torch.tensor([0, 1])), batch_size=2)
+    trainer = DINOv2Trainer(device="cpu")
+    with pytest.raises(TrainingError, match="requires training labels"):
+        trainer.train_fold(
+            loader, loader, model=torch.nn.Linear(2, 7),
+            imbalance_strategy=strategy, epochs=1,
+        )
+
+
 def test_trainer_training_loop_execution(synthetic_dataloaders, mock_train_df):
     """Verify train_fold executes forward/backward passes, updates weights, and returns best checkpoint."""
     train_loader, val_loader = synthetic_dataloaders
@@ -187,6 +259,10 @@ def test_run_imbalance_ablation(synthetic_dataloaders, mock_train_df):
     trainer = DINOv2Trainer(device="cpu")
 
     def loader_factory(strat: str):
+        if strat == "weighted_ce_oversample":
+            labels = train_loader.dataset.tensors[1].tolist()
+            sampler = create_oversampling_sampler(labels)
+            return DataLoader(train_loader.dataset, batch_size=4, sampler=sampler)
         return train_loader
 
     results = trainer.run_imbalance_ablation(

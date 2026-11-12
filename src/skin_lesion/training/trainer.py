@@ -132,12 +132,15 @@ def create_oversampling_sampler(
     """Creates a WeightedRandomSampler that samples minority classes proportionally to 1/N_c."""
     classes = list(class_order or DEFAULT_CLASS_ORDER)
     num_classes = len(classes)
+    label_values = list(labels)
+    if not label_values:
+        raise ValueError("Cannot create an oversampling sampler from empty labels.")
 
-    if labels and isinstance(labels[0], (int, np.integer)):
-        int_labels = [int(y) for y in labels]
+    if isinstance(label_values[0], (int, np.integer)):
+        int_labels = [int(y) for y in label_values]
     else:
         c2idx = {c: i for i, c in enumerate(classes)}
-        int_labels = [c2idx[str(y)] for y in labels]
+        int_labels = [c2idx[str(y)] for y in label_values]
 
     class_counts = np.bincount(int_labels, minlength=num_classes)
     class_weights = 1.0 / np.maximum(class_counts, 1).astype(np.float64)
@@ -323,15 +326,27 @@ class DINOv2Trainer:
         # Configure loss criterion
         if strategy in ("weighted_ce", "weighted_ce_oversample"):
             if train_df is not None:
-                weights = self.compute_class_weights(train_df).to(self.device)
+                if "dx" not in train_df.columns:
+                    raise TrainingError("Weighted loss requires training labels in train_df['dx'].")
+                train_labels = train_df["dx"]
             else:
-                # Derivation from train_loader labels if available
-                dataset_labels = getattr(train_loader.dataset, "labels", None)
-                if dataset_labels is not None:
-                    weights = self.compute_class_weights(dataset_labels).to(self.device)
-                else:
-                    weights = torch.ones(len(self.class_order), device=self.device)
+                train_labels = getattr(train_loader.dataset, "labels", None)
+                if train_labels is None:
+                    raise TrainingError(
+                        f"{strategy} requires training labels via train_df['dx'] "
+                        "or train_loader.dataset.labels."
+                    )
+            try:
+                weights = self.compute_class_weights(train_labels).to(self.device)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise TrainingError(f"Could not compute training-only class weights: {exc}") from exc
             criterion = nn.CrossEntropyLoss(weight=weights)
+            if strategy == "weighted_ce_oversample" and not isinstance(
+                train_loader.sampler, WeightedRandomSampler
+            ):
+                raise TrainingError(
+                    "weighted_ce_oversample requires a training-only WeightedRandomSampler."
+                )
         elif strategy == "plain_ce":
             criterion = nn.CrossEntropyLoss()
         else:
