@@ -34,9 +34,9 @@ To resolve conflicts between the PRD and the Software Design Document (SDD), the
 
 ```
 Total MVP Tasks: 36
-[x] Completed:   26
-[ ] Pending:     10
-Progress:        [██████████████████████████░░░░] 72.2%
+[x] Completed:   31
+[ ] Pending:     5
+Progress:        [██████████████████████████░░░░] 86.1%
 ```
 
 | Phase | Milestone | Total Tasks | Completed | Status |
@@ -46,8 +46,8 @@ Progress:        [████████████████████�
 | **2** | Preprocessing, Augmentation & Quality Gate | 4 | 4 | ✅ Complete |
 | **3** | DINOv2 Model, Calibration & Checkpoint Selection | 7 | 7 | ✅ Complete |
 | **4** | Cross-Validation Training & OOF Artifact Pipeline | 4 | 3 | In Progress |
-| **5** | Evaluation Metrics, OOF Analysis & Model Card | 4 | 3 | In Progress |
-| **6** | Persistence DAL, Audit Logging & Retention Policy | 4 | 0 | Pending |
+| **5** | Evaluation Metrics, OOF Analysis & Model Card | 4 | 4 | ✅ Complete |
+| **6** | Persistence DAL, Audit Logging & Retention Policy | 4 | 4 | ✅ Complete |
 | **7** | Streamlit UI Dashboard & Usability Milestone | 4 | 0 | Pending |
 
 ---
@@ -218,8 +218,9 @@ Progress:        [████████████████████�
   - **Status:** Complete
   - **Acceptance:** CLI entry point (`scripts/evaluate.py`) reading schema-validated OOF artifact, executing `OOFEvaluator`, computing lesion-clustered bootstrap CIs, and exporting comprehensive JSON report to `artifacts/reports/oof_evaluation.json`.
 
-- [ ] **Task 5.4: Automated Model Card Generator**
+- [x] **Task 5.4: Automated Model Card Generator**
   - **Files:** `src/skin_lesion/evaluation/model_card.py`, `scripts/generate_model_card.py`, `tests/test_model_card.py`
+  - **Status:** Complete (10 tests passing)
   - **Dependencies:** Task 5.2, 5.3
   - **Details:**
     - Programmatically generate `artifacts/model_cards/model_card.md` using `oof_evaluation.json` and config metadata.
@@ -237,8 +238,9 @@ Progress:        [████████████████████�
 
 ### Phase 6: Persistence DAL, Audit Logging & Retention Policy
 
-- [ ] **Task 6.1: SQLite Connection Manager with Strict Foreign Keys**
+- [x] **Task 6.1: SQLite Connection Manager with Strict Foreign Keys**
   - **Files:** `src/skin_lesion/persistence/connection.py`, `tests/test_persistence_connection.py`
+  - **Status:** Complete (8 tests passing)
   - **Dependencies:** Task 0.1
   - **Details:**
     - Manage SQLite connection pool with WAL mode (`PRAGMA journal_mode = WAL;`).
@@ -246,16 +248,18 @@ Progress:        [████████████████████�
     - Auto-initialize tables, constraints, and indexes using `docs/schema.sql`.
     - Provide atomic `transaction()` context manager.
 
-- [ ] **Task 6.2: Private EXIF-Sanitized Image Store**
+- [x] **Task 6.2: Private EXIF-Sanitized Image Store**
   - **Files:** `src/skin_lesion/persistence/image_store.py`, `tests/test_image_store.py`
+  - **Status:** Complete (11 tests passing)
   - **Dependencies:** Task 0.2
   - **Details:**
     - Store images as EXIF-stripped RGB PNGs in `data/sanitized_images/`.
     - Generate non-predictable UUID storage keys (`f"{uuid.uuid4().hex}.png"`).
     - Provide atomic file writing and safe deletion.
 
-- [ ] **Task 6.3: Prediction Repository for All Entities**
+- [x] **Task 6.3: Prediction Repository for All Entities**
   - **Files:** `src/skin_lesion/persistence/repository.py`, `tests/test_repository.py`
+  - **Status:** Complete (11 tests passing)
   - **Dependencies:** Task 6.1
   - **Details:**
     - `register_model_version(version_record)`: Insert/ignore model version in `model_versions`.
@@ -265,8 +269,9 @@ Progress:        [████████████████████�
     - `delete_prediction(prediction_id)`: Cascade delete from `predictions`, `prediction_probabilities`, and `audit_events`.
     - Unit tests: Foreign key violation handling, transaction rollback on failure, cascade deletion.
 
-- [ ] **Task 6.4: History Manager with Opt-In Consent & Automated Retention**
+- [x] **Task 6.4: History Manager with Opt-In Consent & Automated Retention**
   - **Files:** `src/skin_lesion/persistence/history.py`, `tests/test_history_manager.py`
+  - **Status:** Complete (15 tests passing). Startup hook `run_startup_retention_cleanup()` provided; wiring into the app/CLI lands with Task 7.1.
   - **Dependencies:** Task 6.2, 6.3
   - **Details:**
     - `save_prediction(result, image, consent_given)`: **No-op if `consent_given == False`**. If true, write image to `ImageStore`, insert prediction and probabilities via `PredictionRepository`, and log `'saved'` audit event.

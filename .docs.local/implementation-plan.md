@@ -351,11 +351,11 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 | **5.1** | Metrics Calculator | ✅ Complete | Full metrics calculation implemented in `OOFEvaluator` (`oof.py`) |
 | **5.2** | OOF Evaluator (Bootstrap CIs) | ✅ Complete | Lesion-grouped bootstrap CI calculator implemented in `OOFEvaluator` (`oof.py`) |
 | **5.3** | Offline Eval CLI | ✅ Complete | `scripts/evaluate.py` CLI runner exporting `oof_evaluation.json` |
-| **5.4** | Model Card Generator | ⚠️ Pending | Automated Markdown generator pending |
-| **6.1** | SQLite Connection (FK=ON) | ⚠️ Pending | Connection manager with foreign key enforcement pending |
-| **6.2** | Private Image Store | ⚠️ Pending | EXIF-sanitized PNG store pending |
-| **6.3** | Prediction Repository | ⚠️ Pending | Atomic prediction insertion & audit logging pending |
-| **6.4** | History Manager (Opt-In/Retention) | ⚠️ Pending | Consent gating & automated 90-day retention cleanup pending |
+| **5.4** | Model Card Generator | ✅ Complete | 8 mandatory sections, lesion-bootstrap CIs, pooled-CV vs. deployed-fold separation |
+| **6.1** | SQLite Connection (FK=ON) | ✅ Complete | Per-thread connections, FK=ON + WAL on every connection, atomic transactions |
+| **6.2** | Private Image Store | ✅ Complete | EXIF-free RGB PNGs, UUID keys, atomic writes, path-traversal-safe keys |
+| **6.3** | Prediction Repository | ✅ Complete | Atomic prediction + probabilities + audit insert, filtered pagination, cascade delete |
+| **6.4** | History Manager (Opt-In/Retention) | ✅ Complete | Strict consent gating, fail-soft save, 90-day purge with orphan reconciliation |
 | **7.1** | Streamlit App Shell | ⚠️ Pending | App shell, navigation tabs & startup retention hook pending |
 | **7.2** | Upload & Triage View | ⚠️ Pending | Triage UI, quality gate alerts, high-risk banners & opt-in consent pending |
 | **7.3** | Metrics, Card & History Views | ⚠️ Pending | Confusion matrix, curves, model card & case history views pending |
@@ -366,5 +366,5 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 ## 4. Summary
 
 - **Total Steps:** 34
-- **Completed:** 25 (73.5%)
-- **Pending / In Progress:** 9 (26.5%)
+- **Completed:** 30 (88.2%)
+- **Pending / In Progress:** 4 (11.8%)
