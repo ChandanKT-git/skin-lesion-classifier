@@ -1,0 +1,40 @@
+{
+  "source_image_id": "ISIC_0033844",
+  "class_label": "VASC",
+  "phase1_test_fold": 4,
+  "source_path": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\data\\raw\\isic2019\\train\\images\\ISIC_0033844.jpg",
+  "source_partition": "ISIC2019 training",
+  "processed_source": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\runs\\phase2_audit_seed21\\images.npy",
+  "mask_source": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\runs\\phase2_audit_seed21\\masks.npy",
+  "mode": "VERIFIED CACHE",
+  "inference_status": "NOT PERFORMED \u2014 verified Phase 2 mask cache reused",
+  "checkpoint": "wanglab/medsam-vit-base",
+  "checkpoint_revision_ref": "main",
+  "checkpoint_fingerprint": {
+    "config.json": "930245d4ff7203cc9c10a69dba5a87c251a0be79a8b1448eea7412d4a0ef1432",
+    "pytorch_model.bin": "0ef67838fba16f16c0e308eaf7a3ae6fbf4fe8e13d7a120ca932671ed9c47db0"
+  },
+  "mask_convention": "uint8 {0,1}; 1/white=lesion foreground, 0/black=background",
+  "mask_foreground_pixels": 2731,
+  "mask_foreground_fraction": 0.0416717529296875,
+  "mask_shape": [
+    256,
+    256
+  ],
+  "background_rule": "ml.background.extract_background: set foreground pixels to 255; preserve all others",
+  "configuration": {
+    "resolution": 256,
+    "sam_box_margin": 0.1,
+    "configured_batch_size": 2,
+    "actual_batch_size": 1,
+    "tiny_model": false
+  },
+  "fresh_inference_seconds": 0.0,
+  "resource_preflight": null,
+  "output_path": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\demo\\live_segmentation\\multiple\\ISIC_0033844.png",
+  "output_size": [
+    1440,
+    720
+  ],
+  "clinical_accuracy_claim": false
+}

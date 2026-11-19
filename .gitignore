@@ -1,0 +1,31 @@
+.venv/
+runs/
+/data/raw/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environments and tool caches
+.venv/
+.mypy_cache/
+.pytest_cache/
+.pytest_f3k_tmp/
+.ruff_cache/
+__pycache__/
+.ipynb_checkpoints/
+
+# Generated test fixtures
+.phase1_final_tests/
+.phase1_final2_tests/
+data/processed/isic2019/pytest_*/
+
+# Datasets and experiment outputs
+data/raw/
+runs/
+
+# Generated Python files
+*.py[cod]
+
+# Repeated generated demo cache images
+demo/live_segmentation/multiple/cache_replay/

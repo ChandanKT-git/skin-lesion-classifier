@@ -1,0 +1,54 @@
+{
+  "label": "REAL ISIC2019 IMAGE - NOT SYNTHETIC",
+  "source_image_id": "ISIC_0031430",
+  "class": "AKIEC",
+  "dataset_partition": "ISIC2019 training set",
+  "raw_source_path": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\data\\raw\\isic2019\\train\\images\\ISIC_0031430.jpg",
+  "raw_source_sha256": "e748ddac86a8d18fd9ee96ad4a1321871113dc9fa92c4ec319f3a86a2da3df1f",
+  "processed_image_path": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\runs\\phase2_audit_seed21\\images.npy",
+  "processed_row_index": 28,
+  "processed_image_shape": [
+    256,
+    256,
+    3
+  ],
+  "processed_image_dtype": "uint8 RGB",
+  "mask_path": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\runs\\phase2_audit_seed21\\masks.npy",
+  "mask_row_index": 28,
+  "mask_shape": [
+    256,
+    256
+  ],
+  "mask_dtype": "uint8 binary {0,1}",
+  "mask_convention": "foreground lesion pixels are 1/white; background pixels are 0/black",
+  "mask_foreground_pixels": 10967,
+  "mask_foreground_fraction": 0.1673431396484375,
+  "extracted_background_source_path": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\runs\\phase2_audit_seed21\\AKIEC.png",
+  "extracted_background_panel": "third column; first AKIEC data row, labeled ISIC_0031430",
+  "background_processing": "Existing Phase 2 white-fill operation: source RGB copied, pixels under the binary mask set to 255. Reconstructed background was verified pixel-for-pixel against the existing AKIEC sheet panel.",
+  "visualization_processing": "Separate 1440x720 presentation canvas with original, binary mask, and extracted-background panels. RGB panels enlarged from 256x256 to 360x360 with Lanczos; binary mask enlarged with nearest-neighbor. Source outputs were read-only.",
+  "medsam_rerun": false,
+  "synthetic": false,
+  "limitation": "Engineering sample visualization only; no clinical segmentation accuracy claim.",
+  "output_path": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\demo\\visuals\\real_isic2019_ISIC_0031430_segmentation_triptych.png",
+  "output_dimensions": [
+    1440,
+    720
+  ],
+  "output_sha256": "fabf6d569f8d807424df33cc818d799a986b80e6159c9098ca733e1825b666ea",
+  "source_artifact_sha256": {
+    "images.npy": "0a52859aca61694618531ef2693ff1cbf9e1ab5a26dd3b365dd6564aa2fe5624",
+    "masks.npy": "fc749127a2c110b769d244d6fa1c3b1c5a9eb65952c2fe65eb1e2907d8102d39",
+    "AKIEC.png": "ecfee5666c82f4249c390f42aa7a256fae00344e64f390cb0706984d81f5494f",
+    "selected_images.csv": "36101951a6f871114d214c7d79a78d4adee0da11288c4c0613851b55edae7231",
+    "mask_observations.csv": "5df60a09febafd255542ab5cfc9aa61406e41254150855951f584eccb1dc880a",
+    "audit_report.json": "f91ffb4aeec33512d69987bdbc5ee96fb937fa8a2b8f62cd2a885b45d37a3d86",
+    ".images": "9b1827ec7f4baf4630387d43887b3f600013491aa46301e1187a6bfc97c2961e",
+    ".masks": "8131c8606658586a5beed31169c056886984385b463a322c7d2d21ea81c7cde0"
+  },
+  "verified_cache_output_sha256": {
+    "images.npy": "0a52859aca61694618531ef2693ff1cbf9e1ab5a26dd3b365dd6564aa2fe5624",
+    "masks.npy": "fc749127a2c110b769d244d6fa1c3b1c5a9eb65952c2fe65eb1e2907d8102d39",
+    "AKIEC.png": "ecfee5666c82f4249c390f42aa7a256fae00344e64f390cb0706984d81f5494f"
+  }
+}

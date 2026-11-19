@@ -1,0 +1,453 @@
+{
+  "root": "C:\\Users\\Shivadharushni M\\Desktop\\Syn\\data\\raw\\isic2019",
+  "partitions": {
+    "train": {
+      "ground_truth_rows": 25331,
+      "metadata_rows": 25331,
+      "archive_image_members": 25331,
+      "extracted_image_files": 25331,
+      "uncompressed_image_bytes": 9801431896,
+      "duplicate_ground_truth_ids": 0,
+      "duplicate_metadata_ids": 0,
+      "duplicate_archive_ids": 0,
+      "duplicate_extracted_ids": 0,
+      "ground_truth_missing_images": [],
+      "images_missing_ground_truth": [],
+      "extracted_images_missing_ground_truth": [],
+      "ground_truth_missing_extracted_images": [],
+      "metadata_missing_ground_truth": [],
+      "metadata_extra_ids": [],
+      "metadata_rows_missing_lesion_id": 2084,
+      "metadata_has_lesion_id": true,
+      "zip_crc_bad_member": null,
+      "zip_crc_checked": true,
+      "unreadable_image_ids": [],
+      "ground_truth_columns": [
+        "image",
+        "MEL",
+        "NV",
+        "BCC",
+        "AK",
+        "BKL",
+        "DF",
+        "VASC",
+        "SCC",
+        "UNK"
+      ],
+      "metadata_columns": [
+        "image",
+        "age_approx",
+        "anatom_site_general",
+        "lesion_id",
+        "sex"
+      ],
+      "image_id_examples": [
+        "ISIC_0000000",
+        "ISIC_0000001",
+        "ISIC_0000002",
+        "ISIC_0000003",
+        "ISIC_0000004"
+      ]
+    },
+    "test": {
+      "ground_truth_rows": 8238,
+      "metadata_rows": 8238,
+      "archive_image_members": 8238,
+      "extracted_image_files": 8238,
+      "uncompressed_image_bytes": 3839788907,
+      "duplicate_ground_truth_ids": 0,
+      "duplicate_metadata_ids": 0,
+      "duplicate_archive_ids": 0,
+      "duplicate_extracted_ids": 0,
+      "ground_truth_missing_images": [],
+      "images_missing_ground_truth": [],
+      "extracted_images_missing_ground_truth": [],
+      "ground_truth_missing_extracted_images": [],
+      "metadata_missing_ground_truth": [],
+      "metadata_extra_ids": [],
+      "metadata_rows_missing_lesion_id": null,
+      "metadata_has_lesion_id": false,
+      "zip_crc_bad_member": null,
+      "zip_crc_checked": true,
+      "unreadable_image_ids": [],
+      "ground_truth_columns": [
+        "image",
+        "MEL",
+        "NV",
+        "BCC",
+        "AK",
+        "BKL",
+        "DF",
+        "VASC",
+        "SCC",
+        "UNK",
+        "score_weight",
+        "validation_weight"
+      ],
+      "metadata_columns": [
+        "image",
+        "age_approx",
+        "anatom_site_general",
+        "sex"
+      ],
+      "image_id_examples": [
+        "ISIC_0034321",
+        "ISIC_0034322",
+        "ISIC_0034323",
+        "ISIC_0034324",
+        "ISIC_0034325"
+      ]
+    }
+  },
+  "training_class_counts": {
+    "NV": 12875,
+    "MEL": 4522,
+    "BCC": 3323,
+    "BKL": 2624,
+    "AK": 867,
+    "SCC": 628,
+    "VASC": 253,
+    "DF": 239
+  },
+  "training_onehot_invalid_rows": 0,
+  "training_unk_count": 0,
+  "official_test_separate": true,
+  "fold_counts": {
+    "0": {
+      "NV": 2575,
+      "MEL": 904,
+      "BCC": 665,
+      "BKL": 525,
+      "AK": 173,
+      "SCC": 125,
+      "VASC": 51,
+      "DF": 48
+    },
+    "1": {
+      "NV": 2577,
+      "MEL": 904,
+      "BCC": 665,
+      "BKL": 524,
+      "AK": 173,
+      "SCC": 126,
+      "VASC": 50,
+      "DF": 47
+    },
+    "2": {
+      "NV": 2575,
+      "MEL": 905,
+      "BCC": 664,
+      "BKL": 525,
+      "AK": 173,
+      "SCC": 125,
+      "VASC": 51,
+      "DF": 48
+    },
+    "3": {
+      "NV": 2574,
+      "MEL": 904,
+      "BCC": 665,
+      "BKL": 525,
+      "AK": 174,
+      "SCC": 126,
+      "VASC": 51,
+      "DF": 48
+    },
+    "4": {
+      "NV": 2574,
+      "MEL": 905,
+      "BCC": 664,
+      "BKL": 525,
+      "AK": 174,
+      "SCC": 126,
+      "VASC": 50,
+      "DF": 48
+    }
+  },
+  "fold_sizes": {
+    "0": 5066,
+    "1": 5066,
+    "2": 5066,
+    "3": 5067,
+    "4": 5066
+  },
+  "fold_seed": 21,
+  "split_algorithm": "seeded greedy whole-component assignment with three improving relocation passes",
+  "split_objective": "minimize normalized per-class count error plus normalized fold-size error; components are indivisible",
+  "group_construction": "union-find connected components over non-missing lesion_id and exact SHA-256",
+  "fold_policy": "union non-missing lesion_id and exact SHA-256 image components; group integrity is a hard constraint",
+  "duplicate_statistics": {
+    "algorithm": "union-find connected components over non-missing lesion_id and exact SHA-256",
+    "training_image_hashes_recalculated": 25331,
+    "sha256_algorithm": "SHA-256 over original extracted image file bytes",
+    "connected_component_count": 13927,
+    "non_missing_lesion_id_count": 11847,
+    "exact_duplicate_group_count": 50,
+    "images_in_exact_duplicate_groups": 100,
+    "exact_duplicate_pair_count": 50,
+    "exact_duplicate_groups_with_conflicting_class_labels": [
+      {
+        "images": [
+          "ISIC_0067502",
+          "ISIC_0067980"
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0069013",
+          "ISIC_0071017"
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      }
+    ],
+    "exact_duplicate_groups_with_multiple_lesion_ids": [
+      {
+        "images": [
+          "ISIC_0054023",
+          "ISIC_0064545"
+        ],
+        "lesion_ids": [
+          "BCN_0002049",
+          "BCN_0002919"
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0057272",
+          "ISIC_0072042"
+        ],
+        "lesion_ids": [
+          "BCN_0001604",
+          "BCN_0004816"
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0060997",
+          "ISIC_0072076"
+        ],
+        "lesion_ids": [
+          "BCN_0002049",
+          "BCN_0002919"
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0062259",
+          "ISIC_0063226"
+        ],
+        "lesion_ids": [
+          "BCN_0002049",
+          "BCN_0002919"
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0063304",
+          "ISIC_0064285"
+        ],
+        "lesion_ids": [
+          "BCN_0001604",
+          "BCN_0004816"
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0063659",
+          "ISIC_0071073"
+        ],
+        "lesion_ids": [
+          "BCN_0002049",
+          "BCN_0002919"
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0064007",
+          "ISIC_0071850"
+        ],
+        "lesion_ids": [
+          "BCN_0002049",
+          "BCN_0002919"
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0065588",
+          "ISIC_0065639"
+        ],
+        "lesion_ids": [
+          "BCN_0001604",
+          "BCN_0004816"
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0067502",
+          "ISIC_0067980"
+        ],
+        "lesion_ids": [
+          "BCN_0000237",
+          "BCN_0003560"
+        ]
+      },
+      {
+        "images": [
+          "ISIC_0069013",
+          "ISIC_0071017"
+        ],
+        "lesion_ids": [
+          "BCN_0000237",
+          "BCN_0003560"
+        ]
+      }
+    ],
+    "missing_lesion_id_images_linked_by_exact_hash": [
+      "ISIC_0012127_downsampled"
+    ],
+    "missing_lesion_id_singletons": 2083
+  },
+  "leakage_checks": {
+    "rows_covered_once": true,
+    "connected_components_cross_folds": 0,
+    "known_lesion_ids_cross_folds": 0,
+    "exact_sha256_groups_cross_folds": 0,
+    "all_classes_in_every_fold": true
+  },
+  "previous_manifest_historical_copy": "data\\processed\\isic2019\\fold_manifest_historical_lesion_only_seed21.csv",
+  "previous_manifest_cross_fold_exact_duplicate_pairs": [
+    {
+      "sha256": "33d39335eecc56d338aafb996cddadfacc26cd92384f2c4a36212e47ab8659c6",
+      "images": [
+        "ISIC_0067502",
+        "ISIC_0067980"
+      ],
+      "previous_folds": [
+        1,
+        4
+      ]
+    },
+    {
+      "sha256": "452fa99d942ec7196cc9f93e51d824aa857a300a03898ac20ce9f7ce10aa7dd8",
+      "images": [
+        "ISIC_0060997",
+        "ISIC_0072076"
+      ],
+      "previous_folds": [
+        0,
+        3
+      ]
+    },
+    {
+      "sha256": "4653972726ce6e130a1fad524c31bbdf1601fcf03a7173401fc741c67232f737",
+      "images": [
+        "ISIC_0064007",
+        "ISIC_0071850"
+      ],
+      "previous_folds": [
+        0,
+        3
+      ]
+    },
+    {
+      "sha256": "7675fa6a4beaf4a1cf77d9be3dfdc10ea525cd7532831d165e95c164b756cfcf",
+      "images": [
+        "ISIC_0012127_downsampled",
+        "ISIC_0012970_downsampled"
+      ],
+      "previous_folds": [
+        2,
+        4
+      ]
+    },
+    {
+      "sha256": "89c1771d792f51e4f264623c3b587f8ef88b2019797e7463ba71b7bdf2049a17",
+      "images": [
+        "ISIC_0062259",
+        "ISIC_0063226"
+      ],
+      "previous_folds": [
+        0,
+        3
+      ]
+    },
+    {
+      "sha256": "96332e512671f4bed75bca58945011ed4734a587fdd2d9af6196d04173b9855e",
+      "images": [
+        "ISIC_0063659",
+        "ISIC_0071073"
+      ],
+      "previous_folds": [
+        0,
+        3
+      ]
+    },
+    {
+      "sha256": "c65ac4aa969e2d2372eac7e6a09a828632337ee7dfad443977b77f731b327281",
+      "images": [
+        "ISIC_0054023",
+        "ISIC_0064545"
+      ],
+      "previous_folds": [
+        0,
+        3
+      ]
+    },
+    {
+      "sha256": "d541d12ddc9cc7783ecf20e0c565e811e682634be5d8be9decca0032039f8ff8",
+      "images": [
+        "ISIC_0069013",
+        "ISIC_0071017"
+      ],
+      "previous_folds": [
+        1,
+        4
+      ]
+    }
+  ],
+  "fold_balance": {
+    "expected_total_per_fold": 5066.2,
+    "total_min": 5066,
+    "total_max": 5067,
+    "total_max_abs_deviation_pct": 0.015790928111803364,
+    "expected_per_class": {
+      "NV": 2575.0,
+      "MEL": 904.4,
+      "BCC": 664.6,
+      "BKL": 524.8,
+      "AK": 173.4,
+      "SCC": 125.6,
+      "VASC": 50.6,
+      "DF": 47.8
+    },
+    "class_min": {
+      "NV": 2574,
+      "MEL": 904,
+      "BCC": 664,
+      "BKL": 524,
+      "AK": 173,
+      "SCC": 125,
+      "VASC": 50,
+      "DF": 47
+    },
+    "class_max": {
+      "NV": 2577,
+      "MEL": 905,
+      "BCC": 665,
+      "BKL": 525,
+      "AK": 174,
+      "SCC": 126,
+      "VASC": 51,
+      "DF": 48
+    }
+  },
+  "missing_metadata_rows_retained": 0,
+  "missing_lesion_id_rows_retained": 2084
+}
