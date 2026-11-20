@@ -399,13 +399,21 @@ class DINOv2Trainer:
                 epochs_without_improvement = 0
                 logger.info(
                     f"[Fold {fold_idx} Epoch {ep}] *New Best* - "
+                    f"Acc: {metrics.get('accuracy', 0.0):.4f}, "
                     f"HR Recall: {metrics['high_risk_recall_mean']:.4f}, "
                     f"HR Spec: {metrics['high_risk_specificity_mean']:.4f}, "
                     f"Macro F1: {metrics['macro_f1']:.4f}"
                 )
             else:
                 epochs_without_improvement += 1
-                logger.debug(f"[Fold {fold_idx} Epoch {ep}] No improvement ({epochs_without_improvement}/{self.patience})")
+                logger.info(
+                    f"[Fold {fold_idx} Epoch {ep}] - "
+                    f"Acc: {metrics.get('accuracy', 0.0):.4f}, "
+                    f"HR Recall: {metrics['high_risk_recall_mean']:.4f}, "
+                    f"HR Spec: {metrics['high_risk_specificity_mean']:.4f}, "
+                    f"Macro F1: {metrics['macro_f1']:.4f} "
+                    f"(patience: {epochs_without_improvement}/{self.patience})"
+                )
 
             if epochs_without_improvement >= self.patience:
                 logger.info(f"[Fold {fold_idx}] Early stopping triggered at epoch {ep} (patience={self.patience}).")

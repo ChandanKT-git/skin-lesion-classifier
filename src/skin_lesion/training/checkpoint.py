@@ -71,11 +71,16 @@ class CheckpointSelector:
         hr_rec_mean = round(float(np.mean(hr_rec_vals)), 4) if hr_rec_vals else 0.0
         hr_spec_mean = round(float(np.mean(hr_spec_vals)), 4) if hr_spec_vals else 0.0
 
+        accuracy = round(float(np.mean(y_p == y_t)), 4)
+        balanced_acc = round(float(np.mean(list(recalls.values()))), 4)
+
         return {
             "per_class_recall": recalls,
             "per_class_specificity": specificities,
             "per_class_f1": f1s,
             "macro_f1": macro_f1,
+            "accuracy": accuracy,
+            "balanced_accuracy": balanced_acc,
             "high_risk_recall_mean": hr_rec_mean,
             "high_risk_specificity_mean": hr_spec_mean,
         }

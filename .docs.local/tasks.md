@@ -185,11 +185,12 @@ Progress:        [████████████████████�
   - **Status:** Complete (10 tests passing)
   - **Acceptance:** Implemented `OOFRecorder` validating 100% schema compliance (`image_id`, `lesion_id`, `dx`, `fold_idx`, `logits_*`, `prob_*`, `predicted_class`, `model_version`, `temperature`, `high_risk_threshold`, validation metrics). Enforces zero duplicate image IDs, probability sum constraints, argmax class match, exact coverage verification against source dataset, and probability calibration consistency ($P = \text{softmax}(z / T)$). Serializes to both `oof_predictions.parquet` and `.csv` companion. Fully integrated into `scripts/train.py`.
 
-- [ ] **Task 4.4: Training Pipeline End-to-End Smoke Test**
+- [x] **Task 4.4: Training Pipeline End-to-End Smoke Test**
   - **Files:** `tests/test_training_pipeline_smoke.py`
+  - **Status:** Complete (2 tests passing)
   - **Dependencies:** Task 4.2, 4.3
   - **Details:**
-    - Lightweight smoke test using synthetic/mini dataset (2 folds, 2 epochs) asserting that training, calibration, checkpoint selection, and OOF artifact generation complete without errors.
+    - Lightweight smoke test using synthetic/mini dataset (2 folds, 2 epochs) asserting that training, calibration, checkpoint selection, and OOF artifact generation complete without errors. Verified both end-to-end multi-fold execution and checkpoint `--resume` without retraining.
 
 ---
 

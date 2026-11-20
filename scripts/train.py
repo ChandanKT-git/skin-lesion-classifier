@@ -20,6 +20,7 @@ from skin_lesion.data.loader import HAM10000Loader
 from skin_lesion.data.splits import GroupedSplitGenerator
 from skin_lesion.exceptions import TrainingError
 from skin_lesion.model.bundle import ModelBundle, save_bundle
+from skin_lesion.model.classifier import DINOv2Classifier
 from skin_lesion.model.preprocessor import DINOv2Preprocessor
 from skin_lesion.training.calibration import TemperatureScaler
 from skin_lesion.training.checkpoint import CheckpointSelector
@@ -105,6 +106,7 @@ def run_training_pipeline(
     device_override: Optional[str] = None,
     run_ablation_only: bool = False,
     pretrained: bool = True,
+    resume: bool = False,
 ) -> Dict[str, Any]:
     """Executes the complete cross-validation training, calibration, and bundle export pipeline."""
     cfg_path = Path(config_path)
@@ -226,6 +228,47 @@ def run_training_pipeline(
 
         val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
         test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
+
+        ckpt_path = out_dir / "checkpoints" / f"fold_{f_idx}_checkpoint.pth"
+        if resume and ckpt_path.is_file():
+            logger.info(f"[Fold {f_idx}] Found existing checkpoint at {ckpt_path}. Loading for resume...")
+            saved_ckpt = torch.load(ckpt_path, map_location=device)
+            fold_model = DINOv2Classifier(num_classes=len(class_order), pretrained=False).to(device)
+            fold_model.load_state_dict(saved_ckpt["state_dict"])
+            fold_scaler = TemperatureScaler(temperature=saved_ckpt["temperature"])
+            fold_policy = saved_ckpt.get("high_risk_policy", {
+                "threshold": float(saved_ckpt.get("high_risk_threshold", 0.5)),
+                "sensitivity": None,
+                "specificity": None,
+                "specificity_feasible": True,
+            })
+            test_preds = evaluate_test_fold(
+                model=fold_model,
+                test_loader=test_loader,
+                scaler=fold_scaler,
+                device=device,
+                class_order=class_order,
+                fold_idx=f_idx,
+                high_risk_policy=fold_policy,
+            )
+            all_oof_predictions.extend(test_preds)
+            saved_metrics = saved_ckpt.get("metrics", {})
+            fold_results.append({
+                "fold_idx": f_idx,
+                "model": fold_model,
+                "state_dict": copy.deepcopy(saved_ckpt["state_dict"]),
+                "temperature": float(saved_ckpt["temperature"]),
+                "high_risk_thresholds": saved_ckpt["high_risk_thresholds"],
+                "global_confidence_threshold": float(saved_ckpt["global_confidence_threshold"]),
+                "high_risk_policy": fold_policy,
+                "metrics": saved_metrics,
+                "high_risk_recall_mean": saved_metrics.get("high_risk_recall_mean", 0.0),
+                "high_risk_specificity_mean": saved_metrics.get("high_risk_specificity_mean", 0.0),
+                "macro_f1": saved_metrics.get("macro_f1", 0.0),
+                "checkpoint_path": str(ckpt_path),
+            })
+            logger.info(f"[Fold {f_idx}] Resumed from checkpoint successfully. {len(test_preds)} test predictions recorded.")
+            continue
 
         # Train model on inner train
         trainer = DINOv2Trainer(config=config, device=device)
@@ -425,6 +468,7 @@ def main() -> None:
     parser.add_argument("--device", type=str, default=None, help="Device ('cuda' or 'cpu')")
     parser.add_argument("--output-dir", type=str, default="artifacts", help="Root directory for artifacts")
     parser.add_argument("--ablation", action="store_true", help="Run 3-way imbalance ablation on Fold 0")
+    parser.add_argument("--resume", action="store_true", help="Resume CV by loading existing fold checkpoints from output-dir")
 
     args = parser.parse_args()
 
@@ -436,6 +480,7 @@ def main() -> None:
         epochs_override=args.epochs,
         device_override=args.device,
         run_ablation_only=args.ablation,
+        resume=args.resume,
     )
 
 

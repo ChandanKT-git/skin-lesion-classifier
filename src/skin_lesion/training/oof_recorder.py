@@ -204,7 +204,8 @@ class OOFRecorder:
             )
         expected_lesions = source.set_index("image_id")["lesion_id"]
         actual_lesions = actual.set_index("image_id")["lesion_id"]
-        mismatched = expected_lesions.index[expected_lesions != actual_lesions]
+        aligned_expected = expected_lesions.loc[actual_lesions.index]
+        mismatched = actual_lesions.index[aligned_expected != actual_lesions]
         if len(mismatched):
             raise TrainingError(f"OOF lesion_id does not match source data for IDs: {list(mismatched[:10])}.")
         return actual
