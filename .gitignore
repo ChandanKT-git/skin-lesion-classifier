@@ -18,14 +18,10 @@ data/sanitized_images/*
 !data/sanitized_images/.gitkeep
 data/skin_classifier.db
 
-# Training artifacts
+# Training artifacts (binary model checkpoints and bundles excluded; reports, model card, and logs tracked)
 artifacts/checkpoints/*
 artifacts/bundles/*
-artifacts/reports/*
-artifacts/model_cards/*
 !artifacts/**/.gitkeep
-logs/*
-!logs/.gitkeep
 
 # Extracted docs / OS
 _prd_extract/
