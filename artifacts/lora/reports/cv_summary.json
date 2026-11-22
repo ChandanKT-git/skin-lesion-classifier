@@ -1,0 +1,120 @@
+{
+  "model_version": "0.1.0",
+  "config_hash": "a49351ad17c812a089beccc0095108eb0e3cd78ce65e13a6734967743e1a5408",
+  "deployed_fold_idx": 4,
+  "n_folds_executed": 5,
+  "oof_run_scope": "full_five_fold",
+  "oof_coverage_validation": "exact_source_image_id_set",
+  "folds": [
+    {
+      "fold_idx": 0,
+      "high_risk_recall_mean": 0.76,
+      "high_risk_specificity_mean": 0.919,
+      "macro_f1": 0.6477,
+      "temperature": 1.4846289490437992,
+      "high_risk_thresholds": {
+        "mel": 0.32,
+        "bcc": 0.12,
+        "akiec": 0.57
+      },
+      "global_confidence_threshold": 0.2747,
+      "high_risk_policy": {
+        "threshold": 0.7257367223501205,
+        "sensitivity": 0.6901408450704225,
+        "specificity": 0.9001109877913429,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 213,
+        "negative_count": 901
+      }
+    },
+    {
+      "fold_idx": 1,
+      "high_risk_recall_mean": 0.7073,
+      "high_risk_specificity_mean": 0.93,
+      "macro_f1": 0.5778,
+      "temperature": 1.0740969801612947,
+      "high_risk_thresholds": {
+        "mel": 0.31,
+        "bcc": 0.46,
+        "akiec": 0.2
+      },
+      "global_confidence_threshold": 0.3457,
+      "high_risk_policy": {
+        "threshold": 0.6890702173113823,
+        "sensitivity": 0.7259615384615384,
+        "specificity": 0.9001097694840834,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 208,
+        "negative_count": 911
+      }
+    },
+    {
+      "fold_idx": 2,
+      "high_risk_recall_mean": 0.7603,
+      "high_risk_specificity_mean": 0.9181,
+      "macro_f1": 0.6595,
+      "temperature": 1.2701163760697909,
+      "high_risk_thresholds": {
+        "mel": 0.32,
+        "bcc": 0.45,
+        "akiec": 0.52
+      },
+      "global_confidence_threshold": 0.3051,
+      "high_risk_policy": {
+        "threshold": 0.7232014648616314,
+        "sensitivity": 0.7096774193548387,
+        "specificity": 0.9001085776330076,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 248,
+        "negative_count": 921
+      }
+    },
+    {
+      "fold_idx": 3,
+      "high_risk_recall_mean": 0.7296,
+      "high_risk_specificity_mean": 0.9166,
+      "macro_f1": 0.4799,
+      "temperature": 1.3558720361948993,
+      "high_risk_thresholds": {
+        "mel": 0.27,
+        "bcc": 0.34,
+        "akiec": 0.5
+      },
+      "global_confidence_threshold": 0.3051,
+      "high_risk_policy": {
+        "threshold": 0.7547111087478697,
+        "sensitivity": 0.582089552238806,
+        "specificity": 0.9058823529411765,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 201,
+        "negative_count": 935
+      }
+    },
+    {
+      "fold_idx": 4,
+      "high_risk_recall_mean": 0.7839,
+      "high_risk_specificity_mean": 0.9333,
+      "macro_f1": 0.6993,
+      "temperature": 1.4206668879973534,
+      "high_risk_thresholds": {
+        "mel": 0.34,
+        "bcc": 0.38,
+        "akiec": 0.61
+      },
+      "global_confidence_threshold": 0.3051,
+      "high_risk_policy": {
+        "threshold": 0.6888245325535536,
+        "sensitivity": 0.7085427135678392,
+        "specificity": 0.9021505376344086,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 199,
+        "negative_count": 930
+      }
+    }
+  ]
+}

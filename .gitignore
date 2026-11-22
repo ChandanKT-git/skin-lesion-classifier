@@ -19,8 +19,8 @@ data/sanitized_images/*
 data/skin_classifier.db
 
 # Training artifacts (binary model checkpoints and bundles excluded; reports, model card, and logs tracked)
-artifacts/checkpoints/*
-artifacts/bundles/*
+artifacts/**/checkpoints/*
+artifacts/**/bundles/*
 !artifacts/**/.gitkeep
 
 # Extracted docs / OS
