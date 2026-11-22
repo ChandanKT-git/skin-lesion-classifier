@@ -30,6 +30,11 @@ class ModelBundle:
         default_factory=lambda: {"mel": 0.20, "bcc": 0.20, "akiec": 0.20}
     )
     metadata: Dict[str, Any] = field(default_factory=dict)
+    use_lora: bool = False
+    lora_rank: int = 8
+    lora_alpha: float = 16.0
+    lora_dropout: float = 0.0
+    lora_target_blocks: int = 4
     model: Optional[DINOv2Classifier] = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -83,6 +88,11 @@ class ModelBundle:
             "global_confidence_threshold": float(self.global_confidence_threshold),
             "high_risk_thresholds": {k: float(v) for k, v in self.high_risk_thresholds.items()},
             "metadata": dict(self.metadata),
+            "use_lora": bool(self.use_lora),
+            "lora_rank": int(self.lora_rank),
+            "lora_alpha": float(self.lora_alpha),
+            "lora_dropout": float(self.lora_dropout),
+            "lora_target_blocks": int(self.lora_target_blocks),
         }
 
     def build_model(
@@ -96,6 +106,11 @@ class ModelBundle:
             num_classes=len(self.class_order),
             freeze_backbone=True,
             pretrained=pretrained,
+            use_lora=self.use_lora,
+            lora_rank=self.lora_rank,
+            lora_alpha=self.lora_alpha,
+            lora_dropout=self.lora_dropout,
+            lora_target_blocks=self.lora_target_blocks,
         )
         try:
             model.load_state_dict(self.state_dict)
@@ -197,6 +212,11 @@ def load_bundle(
             global_confidence_threshold=float(data.get("global_confidence_threshold", 0.35)),
             high_risk_thresholds=dict(data.get("high_risk_thresholds", {})),
             metadata=dict(data.get("metadata", {})),
+            use_lora=bool(data.get("use_lora", False)),
+            lora_rank=int(data.get("lora_rank", 8)),
+            lora_alpha=float(data.get("lora_alpha", 16.0)),
+            lora_dropout=float(data.get("lora_dropout", 0.0)),
+            lora_target_blocks=int(data.get("lora_target_blocks", 4)),
         )
     except (ValueError, TypeError) as e:
         raise InferenceError(f"Model bundle contains invalid parameters: {e}") from e

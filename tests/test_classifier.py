@@ -79,3 +79,53 @@ def test_nan_input_triggers_inference_error(classifier_model):
     with pytest.raises(InferenceError, match="Non-finite"):
         classifier_model(nan_input)
 
+
+def test_lora_dinov2_classifier_structure_and_trainable_params():
+    """Verify LoRA injected model only trains LoRA adapter weights and classifier head."""
+    model = DINOv2Classifier(
+        backbone_name="dinov2_vits14",
+        num_classes=7,
+        freeze_backbone=True,
+        pretrained=False,
+        use_lora=True,
+        lora_rank=8,
+        lora_alpha=16.0,
+        lora_dropout=0.1,
+        lora_target_blocks=4,
+    )
+
+    # 4 blocks adapted, each block has lora_A (8x384) + lora_B (1152x8)
+    # Block params: 4 * (3072 + 9216) = 49152
+    # Head params: 384 * 7 + 7 = 2695
+    # Total trainable: 51847
+    trainable_params = [p for p in model.parameters() if p.requires_grad]
+    trainable_count = sum(p.numel() for p in trainable_params)
+    assert trainable_count == 51847
+
+    # Verify base backbone linear weights are frozen
+    for block in model.backbone.blocks:
+        if hasattr(block.attn.qkv, "base_linear"):
+            assert block.attn.qkv.base_linear.weight.requires_grad is False
+            assert block.attn.qkv.lora_A.requires_grad is True
+            assert block.attn.qkv.lora_B.requires_grad is True
+        else:
+            for p in block.parameters():
+                assert p.requires_grad is False
+
+    # Forward pass check
+    dummy_input = torch.randn(2, 3, 224, 224)
+    logits = model(dummy_input)
+    assert logits.shape == (2, 7)
+
+    # Backward pass check
+    loss = logits.sum()
+    loss.backward()
+
+    # LoRA and head must have grad, base weights must NOT have grad
+    assert model.head.weight.grad is not None
+    for block in model.backbone.blocks[-4:]:
+        assert block.attn.qkv.lora_A.grad is not None
+        assert block.attn.qkv.lora_B.grad is not None
+        assert block.attn.qkv.base_linear.weight.grad is None
+
+
