@@ -129,6 +129,13 @@ def run_training_pipeline(
     (out_dir / "bundles").mkdir(parents=True, exist_ok=True)
     (out_dir / "reports").mkdir(parents=True, exist_ok=True)
 
+    log_filename = "training_lora.log" if "lora" in str(out_dir) else "training.log"
+    log_file_path = Path("logs") / log_filename
+    log_file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_handler = logging.FileHandler(log_file_path, encoding="utf-8")
+    file_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+    logging.getLogger().addHandler(file_handler)
+
     class_order = list(config["model"].get("class_order", DEFAULT_CLASS_ORDER))
     high_risk_classes = list(config["evaluation"].get("high_risk_classes", ["mel", "bcc", "akiec"]))
     min_specificity = float(config["checkpoint"].get("min_specificity", 0.80))
