@@ -188,6 +188,13 @@ class DINOv2Trainer:
         self.class_order = list(md_cfg.get("class_order", class_order or DEFAULT_CLASS_ORDER))
         self.min_specificity = float(ck_cfg.get("min_specificity", min_specificity))
 
+        # LoRA adaptation parameters
+        self.use_lora = bool(md_cfg.get("use_lora", False))
+        self.lora_rank = int(md_cfg.get("lora_rank", 8))
+        self.lora_alpha = float(md_cfg.get("lora_alpha", 16.0))
+        self.lora_dropout = float(md_cfg.get("lora_dropout", 0.0))
+        self.lora_target_blocks = int(md_cfg.get("lora_target_blocks", 4))
+
         dev_setting = device if device is not None else sys_cfg.get("device")
         if dev_setting is None:
             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -201,7 +208,7 @@ class DINOv2Trainer:
         freeze_backbone: bool = True,
         pretrained: bool = True,
     ) -> DINOv2Classifier:
-        """Initializes DINOv2Classifier with frozen visual backbone and trainable 7-class linear head."""
+        """Initializes DINOv2Classifier with frozen visual backbone, optional LoRA, and trainable 7-class linear head."""
         name = backbone_name or self.backbone_name
         n_cls = num_classes or len(self.class_order)
         model = DINOv2Classifier(
@@ -209,6 +216,11 @@ class DINOv2Trainer:
             num_classes=n_cls,
             freeze_backbone=freeze_backbone,
             pretrained=pretrained,
+            use_lora=self.use_lora,
+            lora_rank=self.lora_rank,
+            lora_alpha=self.lora_alpha,
+            lora_dropout=self.lora_dropout,
+            lora_target_blocks=self.lora_target_blocks,
         )
         return model.to(self.device)
 

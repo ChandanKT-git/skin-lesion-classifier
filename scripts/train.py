@@ -117,7 +117,13 @@ def run_training_pipeline(
     seed = int(config["system"]["seed"])
     seed_everything(seed)
 
-    out_dir = Path(output_dir)
+    # Use output_dir from config if caller left default 'artifacts' and config specified an explicit output_dir
+    training_cfg = config.get("training", {})
+    if output_dir == "artifacts" and "output_dir" in training_cfg:
+        out_dir = Path(training_cfg["output_dir"])
+    else:
+        out_dir = Path(output_dir)
+
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
     (out_dir / "bundles").mkdir(parents=True, exist_ok=True)
@@ -233,7 +239,15 @@ def run_training_pipeline(
         if resume and ckpt_path.is_file():
             logger.info(f"[Fold {f_idx}] Found existing checkpoint at {ckpt_path}. Loading for resume...")
             saved_ckpt = torch.load(ckpt_path, map_location=device)
-            fold_model = DINOv2Classifier(num_classes=len(class_order), pretrained=False).to(device)
+            fold_model = DINOv2Classifier(
+                num_classes=len(class_order),
+                pretrained=False,
+                use_lora=bool(config.get("model", {}).get("use_lora", False)),
+                lora_rank=int(config.get("model", {}).get("lora_rank", 8)),
+                lora_alpha=float(config.get("model", {}).get("lora_alpha", 16.0)),
+                lora_dropout=float(config.get("model", {}).get("lora_dropout", 0.0)),
+                lora_target_blocks=int(config.get("model", {}).get("lora_target_blocks", 4)),
+            ).to(device)
             fold_model.load_state_dict(saved_ckpt["state_dict"])
             fold_scaler = TemperatureScaler(temperature=saved_ckpt["temperature"])
             fold_policy = saved_ckpt.get("high_risk_policy", {
@@ -382,6 +396,7 @@ def run_training_pipeline(
         f"Macro-F1: {best_fold_record.get('macro_f1', 0.0):.4f}"
     )
 
+    model_cfg = config.get("model", {})
     deployment_bundle = ModelBundle(
         state_dict=best_fold_record["state_dict"],
         model_version="0.1.0",
@@ -393,6 +408,11 @@ def run_training_pipeline(
         temperature=float(best_fold_record["temperature"]),
         global_confidence_threshold=float(best_fold_record["global_confidence_threshold"]),
         high_risk_thresholds=dict(best_fold_record["high_risk_thresholds"]),
+        use_lora=bool(model_cfg.get("use_lora", False)),
+        lora_rank=int(model_cfg.get("lora_rank", 8)),
+        lora_alpha=float(model_cfg.get("lora_alpha", 16.0)),
+        lora_dropout=float(model_cfg.get("lora_dropout", 0.0)),
+        lora_target_blocks=int(model_cfg.get("lora_target_blocks", 4)),
         metadata={
             "deployment_fold": deployed_fold_idx,
             "validation_metrics": best_fold_record.get("metrics", {}),
