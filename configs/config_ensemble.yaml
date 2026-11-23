@@ -1,0 +1,33 @@
+# Configuration for ViT + CNN Late Fusion Ensemble
+# Combines calibrated predictions from DINOv2-LoRA and ConvNeXt-Tiny
+system:
+  seed: 42
+  device: "cuda"
+
+ensemble:
+  name: "vit_cnn_ensemble"
+  strategy: "calibrated_soft_voting"  # "calibrated_soft_voting" | "optimal_grid_search"
+  models:
+    vit_model:
+      name: "dinov2_lora"
+      architecture: "dinov2_vits14 + LoRA(r=8, a=16)"
+      bundle_path: "artifacts/lora/bundles/model_bundle.pth"
+      oof_path: "artifacts/lora/reports/oof_predictions.parquet"
+      weight: 0.50
+    cnn_model:
+      name: "convnext_tiny"
+      architecture: "convnext_tiny"
+      bundle_path: "artifacts/convnext/bundles/model_bundle.pth"
+      oof_path: "artifacts/convnext/reports/oof_predictions.parquet"
+      weight: 0.50
+
+output:
+  output_dir: "artifacts/ensemble"
+  save_plots: true
+  visuals_dir: "artifacts/ensemble/reports/visuals"
+
+evaluation:
+  high_risk_classes: ["mel", "bcc", "akiec"]
+  target_specificity: 0.90
+  bootstrap_iterations: 1000
+  ece_bins: 15

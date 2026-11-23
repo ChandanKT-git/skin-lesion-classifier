@@ -450,6 +450,50 @@ def run_training_pipeline(
     oof_df = recorder.to_dataframe()
     logger.info(f"Exported validated OOF predictions ({len(oof_df)} rows) to: {oof_parquet_path}")
 
+    # 6. Generate Publication-Quality Visual Dashboards
+    try:
+        from sklearn.metrics import confusion_matrix as sk_cm
+        from skin_lesion.visualization.training_visualizer import (
+            plot_confusion_matrix,
+            plot_roc_and_pr_curves,
+            plot_clinical_operating_frontier,
+            plot_training_curves,
+        )
+
+        visuals_dir = out_dir / "reports" / "visuals"
+        visuals_dir.mkdir(parents=True, exist_ok=True)
+
+        # Plot 1: OOF Confusion Matrix
+        cm = sk_cm(oof_df["dx"], oof_df["predicted_class"], labels=class_order)
+        plot_confusion_matrix(cm, class_order, visuals_dir / "confusion_matrix.png")
+
+        # Plot 2: Multi-class ROC & PR Curves
+        plot_roc_and_pr_curves(oof_df, class_order, visuals_dir / "roc_pr_curves.png")
+
+        # Plot 3: Deployed Fold Operating Frontier
+        if best_fold_record.get("val_probs") is not None and best_fold_record.get("val_labels") is not None:
+            sel_thresh = float(best_fold_record.get("high_risk_policy", {}).get("threshold", 0.5))
+            plot_clinical_operating_frontier(
+                best_fold_record["val_probs"],
+                best_fold_record["val_labels"],
+                class_order,
+                high_risk_classes,
+                min_specificity,
+                sel_thresh,
+                visuals_dir / "clinical_operating_frontier.png",
+            )
+
+        # Plot 4: Deployed Fold Training Curves
+        if best_fold_record.get("epoch_history"):
+            plot_training_curves(
+                best_fold_record["epoch_history"],
+                visuals_dir / "training_curves.png",
+                title=f"Fold {deployed_fold_idx} Training Progression",
+            )
+        logger.info(f"Visual dashboards successfully exported to: {visuals_dir}")
+    except Exception as e:
+        logger.warning(f"Could not generate visual dashboards: {e}")
+
     summary_path = out_dir / "reports" / "cv_summary.json"
     summary_data = {
         "model_version": "0.1.0",

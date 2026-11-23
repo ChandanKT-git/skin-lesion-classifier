@@ -207,21 +207,33 @@ class DINOv2Trainer:
         num_classes: Optional[int] = None,
         freeze_backbone: bool = True,
         pretrained: bool = True,
-    ) -> DINOv2Classifier:
-        """Initializes DINOv2Classifier with frozen visual backbone, optional LoRA, and trainable 7-class linear head."""
+    ) -> nn.Module:
+        """Initializes DINOv2Classifier or ConvNeXtClassifier with configured backbone and linear head."""
         name = backbone_name or self.backbone_name
         n_cls = num_classes or len(self.class_order)
-        model = DINOv2Classifier(
-            backbone_name=name,
-            num_classes=n_cls,
-            freeze_backbone=freeze_backbone,
-            pretrained=pretrained,
-            use_lora=self.use_lora,
-            lora_rank=self.lora_rank,
-            lora_alpha=self.lora_alpha,
-            lora_dropout=self.lora_dropout,
-            lora_target_blocks=self.lora_target_blocks,
-        )
+        if name.startswith("convnext"):
+            from skin_lesion.model.classifier import ConvNeXtClassifier
+
+            fine_tune_last = bool(self.config.get("model", {}).get("fine_tune_last_stage", False))
+            model = ConvNeXtClassifier(
+                backbone_name=name,
+                num_classes=n_cls,
+                freeze_backbone=freeze_backbone,
+                pretrained=pretrained,
+                fine_tune_last_stage=fine_tune_last,
+            )
+        else:
+            model = DINOv2Classifier(
+                backbone_name=name,
+                num_classes=n_cls,
+                freeze_backbone=freeze_backbone,
+                pretrained=pretrained,
+                use_lora=self.use_lora,
+                lora_rank=self.lora_rank,
+                lora_alpha=self.lora_alpha,
+                lora_dropout=self.lora_dropout,
+                lora_target_blocks=self.lora_target_blocks,
+            )
         return model.to(self.device)
 
     def compute_class_weights(
@@ -444,6 +456,19 @@ class DINOv2Trainer:
             best_record["val_labels"] = best_val_labels
             best_record["fold_idx"] = fold_idx
             best_record["imbalance_strategy"] = strategy
+            best_record["epoch_history"] = [
+                {
+                    "epoch": entry["epoch"],
+                    "train_loss": entry["metrics"].get("train_loss", 0.0),
+                    "val_loss": entry["metrics"].get("val_loss", 0.0),
+                    "val_accuracy": entry["metrics"].get("accuracy", 0.0),
+                    "val_balanced_accuracy": np.mean(list(entry["metrics"].get("per_class_recall", {}).values())) if entry["metrics"].get("per_class_recall") else 0.0,
+                    "high_risk_recall": entry["metrics"].get("high_risk_recall_mean", 0.0),
+                    "high_risk_specificity": entry["metrics"].get("high_risk_specificity_mean", 0.0),
+                    "macro_f1": entry["metrics"].get("macro_f1", 0.0),
+                }
+                for entry in selector.history
+            ]
 
         return model, (best_record or {})
 
