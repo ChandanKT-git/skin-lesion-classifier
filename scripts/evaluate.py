@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 from typing import Optional, Sequence
 
+import numpy as np
+import pandas as pd
+
 from skin_lesion.config.manager import ConfigManager
 from skin_lesion.evaluation.oof import OOFEvaluator
 from skin_lesion.training.oof_recorder import OOFRecorder
@@ -38,6 +41,24 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
     print(f"Saved pooled OOF evaluation to {output_path}")
+
+    # Auto-generate visual plots for evaluated OOF predictions
+    try:
+        from sklearn.metrics import confusion_matrix as sk_cm
+        from skin_lesion.visualization.training_visualizer import (
+            plot_confusion_matrix,
+            plot_roc_and_pr_curves,
+        )
+
+        visuals_dir = output_path.parent / "visuals"
+        visuals_dir.mkdir(parents=True, exist_ok=True)
+        cm = np.array(report["confusion_matrix"])
+        plot_confusion_matrix(cm, class_order, visuals_dir / "confusion_matrix.png")
+        oof_df = pd.read_parquet(args.oof)
+        plot_roc_and_pr_curves(oof_df, class_order, visuals_dir / "roc_pr_curves.png")
+        print(f"Generated evaluation visual plots in {visuals_dir}")
+    except Exception as exc:
+        print(f"Notice: skipped visual plot generation: {exc}")
 
 
 if __name__ == "__main__":

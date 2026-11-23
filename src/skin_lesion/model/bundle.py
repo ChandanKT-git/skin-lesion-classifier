@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 import torch
+import torch.nn as nn
 
 from skin_lesion.exceptions import ConfigError, InferenceError
 from skin_lesion.model.classifier import DINOv2Classifier
@@ -99,19 +100,29 @@ class ModelBundle:
         self,
         device: str = "cpu",
         pretrained: bool = False,
-    ) -> DINOv2Classifier:
-        """Instantiates DINOv2Classifier with bundle weights in eval mode."""
-        model = DINOv2Classifier(
-            backbone_name=self.backbone_name,
-            num_classes=len(self.class_order),
-            freeze_backbone=True,
-            pretrained=pretrained,
-            use_lora=self.use_lora,
-            lora_rank=self.lora_rank,
-            lora_alpha=self.lora_alpha,
-            lora_dropout=self.lora_dropout,
-            lora_target_blocks=self.lora_target_blocks,
-        )
+    ) -> Union[DINOv2Classifier, nn.Module]:
+        """Instantiates DINOv2Classifier or ConvNeXtClassifier with bundle weights in eval mode."""
+        if self.backbone_name.startswith("convnext"):
+            from skin_lesion.model.classifier import ConvNeXtClassifier
+
+            model = ConvNeXtClassifier(
+                backbone_name=self.backbone_name,
+                num_classes=len(self.class_order),
+                freeze_backbone=True,
+                pretrained=pretrained,
+            )
+        else:
+            model = DINOv2Classifier(
+                backbone_name=self.backbone_name,
+                num_classes=len(self.class_order),
+                freeze_backbone=True,
+                pretrained=pretrained,
+                use_lora=self.use_lora,
+                lora_rank=self.lora_rank,
+                lora_alpha=self.lora_alpha,
+                lora_dropout=self.lora_dropout,
+                lora_target_blocks=self.lora_target_blocks,
+            )
         try:
             model.load_state_dict(self.state_dict)
         except Exception as e:

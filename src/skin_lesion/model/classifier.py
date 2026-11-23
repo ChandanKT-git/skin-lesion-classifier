@@ -138,3 +138,77 @@ class DINOv2Classifier(nn.Module):
             )
 
         return logits
+
+
+class ConvNeXtClassifier(nn.Module):
+    """Pretrained ConvNeXt (e.g. convnext_tiny) convolutional backbone with a 7-class linear head."""
+
+    def __init__(
+        self,
+        backbone_name: str = "convnext_tiny",
+        num_classes: int = 7,
+        freeze_backbone: bool = True,
+        pretrained: bool = True,
+        fine_tune_last_stage: bool = False,
+    ):
+        super().__init__()
+        self.backbone_name = backbone_name
+        self.num_classes = int(num_classes)
+        self.freeze_backbone = bool(freeze_backbone)
+        self.pretrained = bool(pretrained)
+        self.fine_tune_last_stage = bool(fine_tune_last_stage)
+
+        self.backbone: Optional[nn.Module] = None
+        self.head: Optional[nn.Linear] = None
+        self.initialize_model()
+
+    def initialize_model(self) -> "ConvNeXtClassifier":
+        """Loads torchvision ConvNeXt, freezes stages as configured, and mounts 7-class linear head."""
+        import torchvision.models as tv_models
+
+        weights = tv_models.ConvNeXt_Tiny_Weights.DEFAULT if self.pretrained else None
+        base_model = tv_models.convnext_tiny(weights=weights)
+
+        if self.freeze_backbone:
+            for p in base_model.parameters():
+                p.requires_grad = False
+            if self.fine_tune_last_stage and hasattr(base_model, "features") and len(base_model.features) > 7:
+                for p in base_model.features[7].parameters():
+                    p.requires_grad = True
+
+        in_features = base_model.classifier[2].in_features
+        base_model.classifier[2] = nn.Linear(in_features, self.num_classes)
+        for p in base_model.classifier[2].parameters():
+            p.requires_grad = True
+
+        self.backbone = base_model
+        self.head = base_model.classifier[2]
+        return self
+
+    def extract_features(self, x: torch.Tensor) -> torch.Tensor:
+        """Extracts the 768-dimensional normalized ConvNeXt feature embedding prior to the classification head."""
+        if self.backbone is None:
+            self.initialize_model()
+        feats = self.backbone.features(x)
+        pooled = self.backbone.avgpool(feats)
+        normed = self.backbone.classifier[0](pooled)
+        return torch.flatten(normed, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Forward pass taking [B, 3, H, W] images and returning [B, num_classes] unnormalized logits."""
+        if self.backbone is None or self.head is None:
+            self.initialize_model()
+
+        if x.dim() != 4 or x.size(1) != 3:
+            raise InferenceError(
+                f"Expected 4D image tensor with shape [B, 3, H, W], got {list(x.shape)}"
+            )
+
+        logits = self.backbone(x)
+
+        if torch.isnan(logits).any() or torch.isinf(logits).any():
+            raise InferenceError(
+                "Non-finite (NaN or Inf) logits detected in classifier output."
+            )
+
+        return logits

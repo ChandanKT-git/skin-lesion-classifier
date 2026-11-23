@@ -129,3 +129,36 @@ def test_lora_dinov2_classifier_structure_and_trainable_params():
         assert block.attn.qkv.base_linear.weight.grad is None
 
 
+def test_convnext_classifier_structure_and_forward():
+    """Verify ConvNeXtClassifier mounts 768->7 linear head and respects freezing flags."""
+    from skin_lesion.model.classifier import ConvNeXtClassifier
+
+    model = ConvNeXtClassifier(
+        backbone_name="convnext_tiny",
+        num_classes=7,
+        freeze_backbone=True,
+        pretrained=False,
+        fine_tune_last_stage=False,
+    )
+
+    assert isinstance(model.head, torch.nn.Linear)
+    assert model.head.in_features == 768
+    assert model.head.out_features == 7
+
+    dummy_input = torch.randn(2, 3, 224, 224)
+    logits = model(dummy_input)
+    assert logits.shape == (2, 7)
+
+    features = model.extract_features(dummy_input)
+    assert features.shape == (2, 768)
+
+    # Backward pass check
+    loss = logits.sum()
+    loss.backward()
+
+    assert model.head.weight.grad is not None
+    # Frozen backbone feature layers should have no gradients
+    assert model.backbone.features[0][0].weight.grad is None
+
+
+
