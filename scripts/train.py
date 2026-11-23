@@ -129,7 +129,12 @@ def run_training_pipeline(
     (out_dir / "bundles").mkdir(parents=True, exist_ok=True)
     (out_dir / "reports").mkdir(parents=True, exist_ok=True)
 
-    log_filename = "training_lora.log" if "lora" in str(out_dir) else "training.log"
+    if "convnext" in str(out_dir):
+        log_filename = "training_convnext.log"
+    elif "lora" in str(out_dir):
+        log_filename = "training_lora.log"
+    else:
+        log_filename = "training.log"
     log_file_path = Path("logs") / log_filename
     log_file_path.parent.mkdir(parents=True, exist_ok=True)
     file_handler = logging.FileHandler(log_file_path, encoding="utf-8")
@@ -246,15 +251,26 @@ def run_training_pipeline(
         if resume and ckpt_path.is_file():
             logger.info(f"[Fold {f_idx}] Found existing checkpoint at {ckpt_path}. Loading for resume...")
             saved_ckpt = torch.load(ckpt_path, map_location=device)
-            fold_model = DINOv2Classifier(
-                num_classes=len(class_order),
-                pretrained=False,
-                use_lora=bool(config.get("model", {}).get("use_lora", False)),
-                lora_rank=int(config.get("model", {}).get("lora_rank", 8)),
-                lora_alpha=float(config.get("model", {}).get("lora_alpha", 16.0)),
-                lora_dropout=float(config.get("model", {}).get("lora_dropout", 0.0)),
-                lora_target_blocks=int(config.get("model", {}).get("lora_target_blocks", 4)),
-            ).to(device)
+            if config.get("model", {}).get("backbone_name", "").startswith("convnext"):
+                from skin_lesion.model.classifier import ConvNeXtClassifier
+
+                fold_model = ConvNeXtClassifier(
+                    backbone_name=config["model"]["backbone_name"],
+                    num_classes=len(class_order),
+                    freeze_backbone=True,
+                    pretrained=False,
+                    fine_tune_last_stage=bool(config.get("model", {}).get("fine_tune_last_stage", False)),
+                ).to(device)
+            else:
+                fold_model = DINOv2Classifier(
+                    num_classes=len(class_order),
+                    pretrained=False,
+                    use_lora=bool(config.get("model", {}).get("use_lora", False)),
+                    lora_rank=int(config.get("model", {}).get("lora_rank", 8)),
+                    lora_alpha=float(config.get("model", {}).get("lora_alpha", 16.0)),
+                    lora_dropout=float(config.get("model", {}).get("lora_dropout", 0.0)),
+                    lora_target_blocks=int(config.get("model", {}).get("lora_target_blocks", 4)),
+                ).to(device)
             fold_model.load_state_dict(saved_ckpt["state_dict"])
             fold_scaler = TemperatureScaler(temperature=saved_ckpt["temperature"])
             fold_policy = saved_ckpt.get("high_risk_policy", {

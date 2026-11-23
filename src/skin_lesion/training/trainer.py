@@ -177,6 +177,7 @@ class DINOv2Trainer:
         ck_cfg = cfg.get("checkpoint", {})
         sys_cfg = cfg.get("system", {})
 
+        self.config = dict(cfg)
         self.learning_rate = float(tr_cfg.get("learning_rate", learning_rate))
         self.weight_decay = float(tr_cfg.get("weight_decay", weight_decay))
         self.epochs = int(tr_cfg.get("epochs", epochs))
@@ -187,6 +188,7 @@ class DINOv2Trainer:
         self.backbone_name = str(md_cfg.get("backbone_name", backbone_name))
         self.class_order = list(md_cfg.get("class_order", class_order or DEFAULT_CLASS_ORDER))
         self.min_specificity = float(ck_cfg.get("min_specificity", min_specificity))
+        self.fine_tune_last_stage = bool(md_cfg.get("fine_tune_last_stage", False))
 
         # LoRA adaptation parameters
         self.use_lora = bool(md_cfg.get("use_lora", False))
@@ -214,7 +216,7 @@ class DINOv2Trainer:
         if name.startswith("convnext"):
             from skin_lesion.model.classifier import ConvNeXtClassifier
 
-            fine_tune_last = bool(self.config.get("model", {}).get("fine_tune_last_stage", False))
+            fine_tune_last = self.fine_tune_last_stage
             model = ConvNeXtClassifier(
                 backbone_name=name,
                 num_classes=n_cls,
