@@ -1,0 +1,351 @@
+nohup: ignoring input
+2026-11-23 15:49:17,344 [INFO] train_pipeline: Loading HAM10000 dataset using metadata: data/HAM10000/HAM10000_metadata.csv
+2026-11-23 15:49:17,841 [INFO] train_pipeline: Successfully loaded and verified 10015 images.
+2026-11-23 15:49:19,333 [INFO] train_pipeline: Generated 5 outer folds grouped by lesion_id.
+2026-11-23 15:49:19,334 [INFO] train_pipeline: 
+========================= STARTING FOLD 1/5 =========================
+2026-11-23 15:49:21,029 [INFO] skin_lesion.training.trainer: [FOLD_0_INNER_TRAIN SPLIT] Class distribution: {'akiec': 222, 'bcc': 349, 'bkl': 734, 'df': 81, 'mel': 780, 'nv': 4632, 'vasc': 89}
+2026-11-23 15:49:21,029 [INFO] skin_lesion.training.trainer: [FOLD_0_INNER_VAL SPLIT] Class distribution: {'akiec': 37, 'bcc': 65, 'bkl': 160, 'df': 12, 'mel': 111, 'nv': 710, 'vasc': 19}
+2026-11-23 15:49:21,674 [INFO] skin_lesion.training.trainer: Starting training on fold 0 (35 epochs max, strategy=weighted_ce)
+2026-11-23 15:52:35,477 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 1] *New Best* - Acc: 0.6230, HR Recall: 0.4589, HR Spec: 0.9204, Macro F1: 0.3467
+2026-11-23 15:56:12,046 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 2] *New Best* - Acc: 0.5700, HR Recall: 0.4628, HR Spec: 0.9156, Macro F1: 0.3418
+2026-11-23 16:00:15,643 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 3] *New Best* - Acc: 0.6311, HR Recall: 0.5630, HR Spec: 0.9139, Macro F1: 0.4211
+2026-11-23 16:04:01,972 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 4] - Acc: 0.6508, HR Recall: 0.5475, HR Spec: 0.9128, Macro F1: 0.4210 (patience: 1/8)
+2026-11-23 16:07:56,232 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 5] - Acc: 0.6346, HR Recall: 0.5179, HR Spec: 0.9268, Macro F1: 0.4368 (patience: 2/8)
+2026-11-23 16:11:30,654 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 6] - Acc: 0.6777, HR Recall: 0.5303, HR Spec: 0.9364, Macro F1: 0.4837 (patience: 3/8)
+2026-11-23 16:15:38,262 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 7] - Acc: 0.6293, HR Recall: 0.4971, HR Spec: 0.9332, Macro F1: 0.4235 (patience: 4/8)
+2026-11-23 16:18:40,435 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 8] *New Best* - Acc: 0.6795, HR Recall: 0.5710, HR Spec: 0.9339, Macro F1: 0.4801
+2026-11-23 16:22:30,745 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 9] *New Best* - Acc: 0.6894, HR Recall: 0.5779, HR Spec: 0.9288, Macro F1: 0.4878
+2026-11-23 16:26:14,511 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 10] *New Best* - Acc: 0.6984, HR Recall: 0.5855, HR Spec: 0.9369, Macro F1: 0.5043
+2026-11-23 16:29:50,071 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 11] - Acc: 0.6903, HR Recall: 0.5660, HR Spec: 0.9317, Macro F1: 0.4964 (patience: 1/8)
+2026-11-23 16:33:24,485 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 12] *New Best* - Acc: 0.6912, HR Recall: 0.5878, HR Spec: 0.9396, Macro F1: 0.5003
+2026-11-23 16:37:03,158 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 13] *New Best* - Acc: 0.6670, HR Recall: 0.6040, HR Spec: 0.9281, Macro F1: 0.4731
+2026-11-23 16:40:57,161 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 14] *New Best* - Acc: 0.6822, HR Recall: 0.6416, HR Spec: 0.9178, Macro F1: 0.5187
+2026-11-23 16:44:25,723 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 15] - Acc: 0.7208, HR Recall: 0.5848, HR Spec: 0.9451, Macro F1: 0.5523 (patience: 1/8)
+2026-11-23 16:47:59,606 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 16] - Acc: 0.7136, HR Recall: 0.6053, HR Spec: 0.9390, Macro F1: 0.5359 (patience: 2/8)
+2026-11-23 16:51:40,860 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 17] - Acc: 0.7029, HR Recall: 0.6289, HR Spec: 0.9379, Macro F1: 0.5095 (patience: 3/8)
+2026-11-23 16:55:25,164 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 18] - Acc: 0.7343, HR Recall: 0.5825, HR Spec: 0.9442, Macro F1: 0.5420 (patience: 4/8)
+2026-11-23 16:58:56,005 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 19] - Acc: 0.7011, HR Recall: 0.5435, HR Spec: 0.9447, Macro F1: 0.5116 (patience: 5/8)
+2026-11-23 17:02:28,998 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 20] - Acc: 0.7011, HR Recall: 0.5646, HR Spec: 0.9410, Macro F1: 0.5123 (patience: 6/8)
+2026-11-23 17:06:00,872 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 21] - Acc: 0.7199, HR Recall: 0.5657, HR Spec: 0.9407, Macro F1: 0.5202 (patience: 7/8)
+2026-11-23 17:09:33,109 [INFO] skin_lesion.training.trainer: [Fold 0 Epoch 22] - Acc: 0.7029, HR Recall: 0.5944, HR Spec: 0.9330, Macro F1: 0.5200 (patience: 8/8)
+2026-11-23 17:09:33,109 [INFO] skin_lesion.training.trainer: [Fold 0] Early stopping triggered at epoch 22 (patience=8).
+2026-11-23 17:09:33,134 [INFO] train_pipeline: [Fold 0] Learned Temperature: T=0.9493
+2026-11-23 17:09:33,183 [INFO] train_pipeline: [Fold 0] Combined high-risk threshold: 0.753547, validation specificity: 0.9001109877913429 (feasible=True)
+2026-11-23 17:09:33,183 [INFO] train_pipeline: [Fold 0] Tuned Risk Thresholds: {'mel': 0.26, 'bcc': 0.22, 'akiec': 0.21}, Global Cutoff: 0.3153
+2026-11-23 17:10:14,540 [INFO] train_pipeline: 
+========================= STARTING FOLD 2/5 =========================
+2026-11-23 17:10:17,007 [INFO] skin_lesion.training.trainer: [FOLD_1_INNER_TRAIN SPLIT] Class distribution: {'akiec': 225, 'bcc': 370, 'bkl': 752, 'df': 78, 'mel': 779, 'nv': 4605, 'vasc': 90}
+2026-11-23 17:10:17,007 [INFO] skin_lesion.training.trainer: [FOLD_1_INNER_VAL SPLIT] Class distribution: {'akiec': 34, 'bcc': 59, 'bkl': 121, 'df': 9, 'mel': 115, 'nv': 764, 'vasc': 17}
+2026-11-23 17:10:17,008 [WARNING] skin_lesion.training.trainer: [FOLD_1_INNER_VAL SPLIT] Minority class 'df' count (9) is below safe threshold (10).
+2026-11-23 17:10:17,782 [INFO] skin_lesion.training.trainer: Starting training on fold 1 (35 epochs max, strategy=weighted_ce)
+2026-11-23 17:13:57,239 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 1] *New Best* - Acc: 0.5943, HR Recall: 0.5303, HR Spec: 0.9042, Macro F1: 0.3601
+2026-11-23 17:17:55,033 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 2] - Acc: 0.6792, HR Recall: 0.5064, HR Spec: 0.9248, Macro F1: 0.4306 (patience: 1/8)
+2026-11-23 17:21:39,565 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 3] - Acc: 0.6711, HR Recall: 0.4869, HR Spec: 0.9420, Macro F1: 0.4349 (patience: 2/8)
+2026-11-23 17:25:17,374 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 4] *New Best* - Acc: 0.6720, HR Recall: 0.5436, HR Spec: 0.9303, Macro F1: 0.4426
+2026-11-23 17:29:30,389 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 5] *New Best* - Acc: 0.6622, HR Recall: 0.5823, HR Spec: 0.9164, Macro F1: 0.4654
+2026-11-23 17:34:13,442 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 6] - Acc: 0.6667, HR Recall: 0.5819, HR Spec: 0.9226, Macro F1: 0.4459 (patience: 1/8)
+2026-11-23 17:38:29,062 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 7] - Acc: 0.6828, HR Recall: 0.5766, HR Spec: 0.9303, Macro F1: 0.4758 (patience: 2/8)
+2026-11-23 17:42:00,751 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 8] - Acc: 0.6971, HR Recall: 0.5637, HR Spec: 0.9391, Macro F1: 0.4938 (patience: 3/8)
+2026-11-23 17:45:54,356 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 9] *New Best* - Acc: 0.7113, HR Recall: 0.6088, HR Spec: 0.9322, Macro F1: 0.5018
+2026-11-23 17:49:46,229 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 10] - Acc: 0.7158, HR Recall: 0.5714, HR Spec: 0.9388, Macro F1: 0.5152 (patience: 1/8)
+2026-11-23 17:53:27,069 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 11] - Acc: 0.7042, HR Recall: 0.5680, HR Spec: 0.9402, Macro F1: 0.5146 (patience: 2/8)
+2026-11-23 17:57:07,528 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 12] *New Best* - Acc: 0.7239, HR Recall: 0.6318, HR Spec: 0.9325, Macro F1: 0.5409
+2026-11-23 18:00:42,620 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 13] - Acc: 0.7283, HR Recall: 0.5879, HR Spec: 0.9453, Macro F1: 0.5121 (patience: 1/8)
+2026-11-23 18:04:22,840 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 14] - Acc: 0.7283, HR Recall: 0.5932, HR Spec: 0.9376, Macro F1: 0.5274 (patience: 2/8)
+2026-11-23 18:08:44,738 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 15] - Acc: 0.6979, HR Recall: 0.5800, HR Spec: 0.9426, Macro F1: 0.5202 (patience: 3/8)
+2026-11-23 18:12:00,730 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 16] - Acc: 0.7256, HR Recall: 0.5833, HR Spec: 0.9384, Macro F1: 0.5351 (patience: 4/8)
+2026-11-23 18:15:47,296 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 17] - Acc: 0.7203, HR Recall: 0.5905, HR Spec: 0.9408, Macro F1: 0.5270 (patience: 5/8)
+2026-11-23 18:19:33,433 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 18] *New Best* - Acc: 0.7015, HR Recall: 0.6502, HR Spec: 0.9225, Macro F1: 0.5449
+2026-11-23 18:23:28,377 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 19] - Acc: 0.7301, HR Recall: 0.6295, HR Spec: 0.9371, Macro F1: 0.5495 (patience: 1/8)
+2026-11-23 18:27:07,115 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 20] - Acc: 0.7203, HR Recall: 0.6021, HR Spec: 0.9303, Macro F1: 0.5395 (patience: 2/8)
+2026-11-23 18:30:58,599 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 21] *New Best* - Acc: 0.7185, HR Recall: 0.6526, HR Spec: 0.9306, Macro F1: 0.5402
+2026-11-23 18:34:36,367 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 22] - Acc: 0.7158, HR Recall: 0.6198, HR Spec: 0.9441, Macro F1: 0.5151 (patience: 1/8)
+2026-11-23 18:38:07,254 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 23] - Acc: 0.7230, HR Recall: 0.6242, HR Spec: 0.9356, Macro F1: 0.5338 (patience: 2/8)
+2026-11-23 18:41:45,093 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 24] - Acc: 0.6935, HR Recall: 0.6283, HR Spec: 0.9315, Macro F1: 0.5136 (patience: 3/8)
+2026-11-23 18:45:40,789 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 25] - Acc: 0.7399, HR Recall: 0.6181, HR Spec: 0.9386, Macro F1: 0.5527 (patience: 4/8)
+2026-11-23 18:49:11,603 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 26] - Acc: 0.7283, HR Recall: 0.6248, HR Spec: 0.9407, Macro F1: 0.5412 (patience: 5/8)
+2026-11-23 18:52:50,599 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 27] *New Best* - Acc: 0.7105, HR Recall: 0.6643, HR Spec: 0.9233, Macro F1: 0.5502
+2026-11-23 18:56:27,784 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 28] - Acc: 0.7087, HR Recall: 0.6380, HR Spec: 0.9296, Macro F1: 0.5358 (patience: 1/8)
+2026-11-23 19:00:09,032 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 29] - Acc: 0.7158, HR Recall: 0.6154, HR Spec: 0.9403, Macro F1: 0.5250 (patience: 2/8)
+2026-11-23 19:03:45,957 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 30] - Acc: 0.7337, HR Recall: 0.6568, HR Spec: 0.9356, Macro F1: 0.5676 (patience: 3/8)
+2026-11-23 19:07:22,484 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 31] - Acc: 0.7051, HR Recall: 0.6526, HR Spec: 0.9266, Macro F1: 0.5294 (patience: 4/8)
+2026-11-23 19:11:04,381 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 32] - Acc: 0.7256, HR Recall: 0.6406, HR Spec: 0.9318, Macro F1: 0.5537 (patience: 5/8)
+2026-11-23 19:14:46,223 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 33] - Acc: 0.7248, HR Recall: 0.6210, HR Spec: 0.9355, Macro F1: 0.5287 (patience: 6/8)
+2026-11-23 19:18:29,368 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 34] - Acc: 0.7337, HR Recall: 0.5854, HR Spec: 0.9418, Macro F1: 0.5420 (patience: 7/8)
+2026-11-23 19:22:23,275 [INFO] skin_lesion.training.trainer: [Fold 1 Epoch 35] *New Best* - Acc: 0.7060, HR Recall: 0.6994, HR Spec: 0.9198, Macro F1: 0.5379
+2026-11-23 19:22:23,288 [INFO] train_pipeline: [Fold 1] Learned Temperature: T=1.0128
+2026-11-23 19:22:23,308 [INFO] train_pipeline: [Fold 1] Combined high-risk threshold: 0.751431, validation specificity: 0.9034028540065862 (feasible=True)
+2026-11-23 19:22:23,309 [INFO] train_pipeline: [Fold 1] Tuned Risk Thresholds: {'mel': 0.3, 'bcc': 0.3, 'akiec': 0.23}, Global Cutoff: 0.3051
+2026-11-23 19:23:06,813 [INFO] train_pipeline: 
+========================= STARTING FOLD 3/5 =========================
+2026-11-23 19:23:09,211 [INFO] skin_lesion.training.trainer: [FOLD_2_INNER_TRAIN SPLIT] Class distribution: {'akiec': 222, 'bcc': 350, 'bkl': 752, 'df': 72, 'mel': 770, 'nv': 4563, 'vasc': 107}
+2026-11-23 19:23:09,212 [INFO] skin_lesion.training.trainer: [FOLD_2_INNER_VAL SPLIT] Class distribution: {'akiec': 38, 'bcc': 69, 'bkl': 125, 'df': 19, 'mel': 141, 'nv': 758, 'vasc': 19}
+2026-11-23 19:23:10,077 [INFO] skin_lesion.training.trainer: Starting training on fold 2 (35 epochs max, strategy=weighted_ce)
+2026-11-23 19:27:01,704 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 1] *New Best* - Acc: 0.5577, HR Recall: 0.4472, HR Spec: 0.9204, Macro F1: 0.3646
+2026-11-23 19:30:42,385 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 2] *New Best* - Acc: 0.6536, HR Recall: 0.5842, HR Spec: 0.9274, Macro F1: 0.4712
+2026-11-23 19:34:46,343 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 3] *New Best* - Acc: 0.6869, HR Recall: 0.5866, HR Spec: 0.9297, Macro F1: 0.5104
+2026-11-23 19:37:52,050 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 4] *New Best* - Acc: 0.7126, HR Recall: 0.5895, HR Spec: 0.9360, Macro F1: 0.5677
+2026-11-23 19:41:38,312 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 5] - Acc: 0.6784, HR Recall: 0.5578, HR Spec: 0.9375, Macro F1: 0.5338 (patience: 1/8)
+2026-11-23 19:45:22,684 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 6] - Acc: 0.6732, HR Recall: 0.5625, HR Spec: 0.9326, Macro F1: 0.5236 (patience: 2/8)
+2026-11-23 19:49:00,651 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 7] *New Best* - Acc: 0.6672, HR Recall: 0.5968, HR Spec: 0.9261, Macro F1: 0.5281
+2026-11-23 19:52:40,489 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 8] - Acc: 0.6920, HR Recall: 0.5698, HR Spec: 0.9404, Macro F1: 0.5326 (patience: 1/8)
+2026-11-23 19:56:52,582 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 9] - Acc: 0.7049, HR Recall: 0.5595, HR Spec: 0.9373, Macro F1: 0.5625 (patience: 2/8)
+2026-11-23 20:00:12,254 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 10] - Acc: 0.7057, HR Recall: 0.5367, HR Spec: 0.9475, Macro F1: 0.5706 (patience: 3/8)
+2026-11-23 20:03:51,117 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 11] *New Best* - Acc: 0.6801, HR Recall: 0.6265, HR Spec: 0.9267, Macro F1: 0.5452
+2026-11-23 20:07:31,387 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 12] - Acc: 0.7117, HR Recall: 0.5802, HR Spec: 0.9406, Macro F1: 0.5605 (patience: 1/8)
+2026-11-23 20:11:12,549 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 13] - Acc: 0.7006, HR Recall: 0.5379, HR Spec: 0.9469, Macro F1: 0.5684 (patience: 2/8)
+2026-11-23 20:14:56,273 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 14] - Acc: 0.6766, HR Recall: 0.5653, HR Spec: 0.9328, Macro F1: 0.5621 (patience: 3/8)
+2026-11-23 20:18:44,925 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 15] - Acc: 0.6407, HR Recall: 0.5958, HR Spec: 0.9177, Macro F1: 0.5237 (patience: 4/8)
+2026-11-23 20:22:31,554 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 16] - Acc: 0.7186, HR Recall: 0.5803, HR Spec: 0.9490, Macro F1: 0.5648 (patience: 5/8)
+2026-11-23 20:26:14,237 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 17] - Acc: 0.7271, HR Recall: 0.5802, HR Spec: 0.9470, Macro F1: 0.5733 (patience: 6/8)
+2026-11-23 20:30:07,945 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 18] - Acc: 0.6835, HR Recall: 0.5838, HR Spec: 0.9262, Macro F1: 0.5571 (patience: 7/8)
+2026-11-23 20:33:58,718 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 19] *New Best* - Acc: 0.7117, HR Recall: 0.6308, HR Spec: 0.9355, Macro F1: 0.5789
+2026-11-23 20:37:39,132 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 20] - Acc: 0.7254, HR Recall: 0.5819, HR Spec: 0.9441, Macro F1: 0.5965 (patience: 1/8)
+2026-11-23 20:41:27,390 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 21] - Acc: 0.7066, HR Recall: 0.6165, HR Spec: 0.9320, Macro F1: 0.5863 (patience: 2/8)
+2026-11-23 20:45:06,045 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 22] - Acc: 0.7109, HR Recall: 0.6066, HR Spec: 0.9394, Macro F1: 0.5649 (patience: 3/8)
+2026-11-23 20:48:58,239 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 23] - Acc: 0.6861, HR Recall: 0.6131, HR Spec: 0.9261, Macro F1: 0.5661 (patience: 4/8)
+2026-11-23 20:52:49,972 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 24] - Acc: 0.7357, HR Recall: 0.5865, HR Spec: 0.9422, Macro F1: 0.5985 (patience: 5/8)
+2026-11-23 20:56:37,429 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 25] - Acc: 0.7015, HR Recall: 0.5912, HR Spec: 0.9367, Macro F1: 0.5745 (patience: 6/8)
+2026-11-23 21:00:25,755 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 26] - Acc: 0.7160, HR Recall: 0.6036, HR Spec: 0.9428, Macro F1: 0.5911 (patience: 7/8)
+2026-11-23 21:04:07,288 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 27] - Acc: 0.7032, HR Recall: 0.6187, HR Spec: 0.9359, Macro F1: 0.5841 (patience: 8/8)
+2026-11-23 21:04:07,289 [INFO] skin_lesion.training.trainer: [Fold 2] Early stopping triggered at epoch 27 (patience=8).
+2026-11-23 21:04:07,304 [INFO] train_pipeline: [Fold 2] Learned Temperature: T=0.8888
+2026-11-23 21:04:07,321 [INFO] train_pipeline: [Fold 2] Combined high-risk threshold: 0.631839, validation specificity: 0.9011943539630836 (feasible=True)
+2026-11-23 21:04:07,321 [INFO] train_pipeline: [Fold 2] Tuned Risk Thresholds: {'mel': 0.22, 'bcc': 0.37, 'akiec': 0.14}, Global Cutoff: 0.2240
+2026-11-23 21:04:53,462 [INFO] train_pipeline: 
+========================= STARTING FOLD 4/5 =========================
+2026-11-23 21:04:55,901 [INFO] skin_lesion.training.trainer: [FOLD_3_INNER_TRAIN SPLIT] Class distribution: {'akiec': 221, 'bcc': 366, 'bkl': 744, 'df': 76, 'mel': 738, 'nv': 4628, 'vasc': 92}
+2026-11-23 21:04:55,902 [INFO] skin_lesion.training.trainer: [FOLD_3_INNER_VAL SPLIT] Class distribution: {'akiec': 29, 'bcc': 49, 'bkl': 113, 'df': 20, 'mel': 123, 'nv': 783, 'vasc': 19}
+2026-11-23 21:04:56,862 [INFO] skin_lesion.training.trainer: Starting training on fold 3 (35 epochs max, strategy=weighted_ce)
+2026-11-23 21:08:52,506 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 1] *New Best* - Acc: 0.5299, HR Recall: 0.4720, HR Spec: 0.9132, Macro F1: 0.3115
+2026-11-23 21:12:36,059 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 2] *New Best* - Acc: 0.6435, HR Recall: 0.5606, HR Spec: 0.9279, Macro F1: 0.4037
+2026-11-23 21:16:16,484 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 3] *New Best* - Acc: 0.6787, HR Recall: 0.5796, HR Spec: 0.9393, Macro F1: 0.4583
+2026-11-23 21:19:56,388 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 4] - Acc: 0.7086, HR Recall: 0.5611, HR Spec: 0.9540, Macro F1: 0.4845 (patience: 1/8)
+2026-11-23 21:23:34,974 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 5] *New Best* - Acc: 0.7086, HR Recall: 0.6452, HR Spec: 0.9330, Macro F1: 0.4821
+2026-11-23 21:27:09,298 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 6] - Acc: 0.6989, HR Recall: 0.6350, HR Spec: 0.9288, Macro F1: 0.4968 (patience: 1/8)
+2026-11-23 21:30:59,575 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 7] *New Best* - Acc: 0.7412, HR Recall: 0.6481, HR Spec: 0.9477, Macro F1: 0.5541
+2026-11-23 21:34:32,058 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 8] - Acc: 0.7465, HR Recall: 0.6372, HR Spec: 0.9475, Macro F1: 0.5580 (patience: 1/8)
+2026-11-23 21:38:06,493 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 9] - Acc: 0.6963, HR Recall: 0.5826, HR Spec: 0.9351, Macro F1: 0.4753 (patience: 2/8)
+2026-11-23 21:41:42,982 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 10] *New Best* - Acc: 0.7174, HR Recall: 0.6638, HR Spec: 0.9386, Macro F1: 0.5270
+2026-11-23 21:45:34,631 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 11] - Acc: 0.6937, HR Recall: 0.6616, HR Spec: 0.9261, Macro F1: 0.4979 (patience: 1/8)
+2026-11-23 21:49:17,747 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 12] - Acc: 0.7386, HR Recall: 0.5864, HR Spec: 0.9491, Macro F1: 0.5312 (patience: 2/8)
+2026-11-23 21:53:09,569 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 13] - Acc: 0.6954, HR Recall: 0.5803, HR Spec: 0.9441, Macro F1: 0.4859 (patience: 3/8)
+2026-11-23 21:56:53,721 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 14] - Acc: 0.7130, HR Recall: 0.6054, HR Spec: 0.9380, Macro F1: 0.5298 (patience: 4/8)
+2026-11-23 22:00:43,249 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 15] - Acc: 0.7121, HR Recall: 0.6468, HR Spec: 0.9424, Macro F1: 0.5043 (patience: 5/8)
+2026-11-23 22:04:23,279 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 16] - Acc: 0.7183, HR Recall: 0.6556, HR Spec: 0.9350, Macro F1: 0.5483 (patience: 6/8)
+2026-11-23 22:08:11,054 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 17] - Acc: 0.7535, HR Recall: 0.5999, HR Spec: 0.9538, Macro F1: 0.5472 (patience: 7/8)
+2026-11-23 22:12:02,728 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 18] - Acc: 0.7095, HR Recall: 0.6581, HR Spec: 0.9344, Macro F1: 0.5285 (patience: 8/8)
+2026-11-23 22:12:02,728 [INFO] skin_lesion.training.trainer: [Fold 3] Early stopping triggered at epoch 18 (patience=8).
+2026-11-23 22:12:02,752 [INFO] train_pipeline: [Fold 3] Learned Temperature: T=0.7860
+2026-11-23 22:12:02,787 [INFO] train_pipeline: [Fold 3] Combined high-risk threshold: 0.624215, validation specificity: 0.9005347593582887 (feasible=True)
+2026-11-23 22:12:02,787 [INFO] train_pipeline: [Fold 3] Tuned Risk Thresholds: {'mel': 0.18, 'bcc': 0.28, 'akiec': 0.37}, Global Cutoff: 0.2747
+2026-11-23 22:12:49,920 [INFO] train_pipeline: 
+========================= STARTING FOLD 5/5 =========================
+2026-11-23 22:12:52,301 [INFO] skin_lesion.training.trainer: [FOLD_4_INNER_TRAIN SPLIT] Class distribution: {'akiec': 253, 'bcc': 332, 'bkl': 770, 'df': 72, 'mel': 770, 'nv': 4604, 'vasc': 105}
+2026-11-23 22:12:52,301 [INFO] skin_lesion.training.trainer: [FOLD_4_INNER_VAL SPLIT] Class distribution: {'akiec': 27, 'bcc': 47, 'bkl': 125, 'df': 21, 'mel': 125, 'nv': 773, 'vasc': 11}
+2026-11-23 22:12:53,317 [INFO] skin_lesion.training.trainer: Starting training on fold 4 (35 epochs max, strategy=weighted_ce)
+2026-11-23 22:16:36,639 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 1] *New Best* - Acc: 0.5412, HR Recall: 0.5056, HR Spec: 0.9060, Macro F1: 0.3310
+2026-11-23 22:20:25,142 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 2] *New Best* - Acc: 0.6528, HR Recall: 0.6685, HR Spec: 0.9134, Macro F1: 0.4036
+2026-11-23 22:23:58,882 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 3] - Acc: 0.6926, HR Recall: 0.5931, HR Spec: 0.9309, Macro F1: 0.4533 (patience: 1/8)
+2026-11-23 22:27:45,290 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 4] - Acc: 0.7121, HR Recall: 0.5806, HR Spec: 0.9433, Macro F1: 0.4934 (patience: 2/8)
+2026-11-23 22:31:24,674 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 5] *New Best* - Acc: 0.7104, HR Recall: 0.6846, HR Spec: 0.9364, Macro F1: 0.5066
+2026-11-23 22:35:11,669 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 6] - Acc: 0.6971, HR Recall: 0.6517, HR Spec: 0.9271, Macro F1: 0.5147 (patience: 1/8)
+2026-11-23 22:38:49,481 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 7] - Acc: 0.7095, HR Recall: 0.6533, HR Spec: 0.9493, Macro F1: 0.5105 (patience: 2/8)
+2026-11-23 22:42:32,611 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 8] - Acc: 0.7219, HR Recall: 0.6025, HR Spec: 0.9454, Macro F1: 0.5396 (patience: 3/8)
+2026-11-23 22:46:14,375 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 9] *New Best* - Acc: 0.6864, HR Recall: 0.6969, HR Spec: 0.9288, Macro F1: 0.5194
+2026-11-23 22:49:58,093 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 10] - Acc: 0.7511, HR Recall: 0.6604, HR Spec: 0.9555, Macro F1: 0.5449 (patience: 1/8)
+2026-11-23 22:53:54,551 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 11] - Acc: 0.7369, HR Recall: 0.6845, HR Spec: 0.9423, Macro F1: 0.5452 (patience: 2/8)
+2026-11-23 22:57:46,735 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 12] - Acc: 0.7068, HR Recall: 0.6667, HR Spec: 0.9351, Macro F1: 0.5337 (patience: 3/8)
+2026-11-23 23:01:53,355 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 13] - Acc: 0.7334, HR Recall: 0.6255, HR Spec: 0.9446, Macro F1: 0.5362 (patience: 4/8)
+2026-11-23 23:05:34,428 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 14] - Acc: 0.7440, HR Recall: 0.6615, HR Spec: 0.9487, Macro F1: 0.5642 (patience: 5/8)
+2026-11-23 23:09:33,209 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 15] - Acc: 0.7458, HR Recall: 0.6669, HR Spec: 0.9446, Macro F1: 0.5807 (patience: 6/8)
+2026-11-23 23:13:22,060 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 16] - Acc: 0.7192, HR Recall: 0.6645, HR Spec: 0.9435, Macro F1: 0.5532 (patience: 7/8)
+2026-11-23 23:17:09,912 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 17] - Acc: 0.7378, HR Recall: 0.5981, HR Spec: 0.9420, Macro F1: 0.5595 (patience: 8/8)
+2026-11-23 23:17:09,912 [INFO] skin_lesion.training.trainer: [Fold 4] Early stopping triggered at epoch 17 (patience=8).
+2026-11-23 23:17:09,932 [INFO] train_pipeline: [Fold 4] Learned Temperature: T=0.8280
+2026-11-23 23:17:09,964 [INFO] train_pipeline: [Fold 4] Combined high-risk threshold: 0.724130, validation specificity: 0.9 (feasible=True)
+2026-11-23 23:17:09,965 [INFO] train_pipeline: [Fold 4] Tuned Risk Thresholds: {'mel': 0.28, 'bcc': 0.23, 'akiec': 0.35}, Global Cutoff: 0.2950
+2026-11-23 23:17:51,446 [INFO] train_pipeline: 
+Selecting deployment model bundle from inner-validation performance...
+2026-11-23 23:17:51,446 [INFO] train_pipeline: Selected Fold 1 as deployment model bundle: HR Recall: 0.6994, HR Spec: 0.9198, Macro-F1: 0.5379
+2026-11-23 23:17:51,571 [INFO] train_pipeline: Exported deployment bundle to: artifacts/convnext/bundles/model_bundle.pth
+2026-11-23 23:17:52,133 [INFO] train_pipeline: Exported validated OOF predictions (10015 rows) to: artifacts/convnext/reports/oof_predictions.parquet
+2026-11-23 23:17:53,473 [INFO] train_pipeline: Visual dashboards successfully exported to: artifacts/convnext/reports/visuals
+2026-11-23 23:17:53,473 [INFO] train_pipeline: Exported CV summary report to: artifacts/convnext/reports/cv_summary.json
+rainer: [Fold 2 Epoch 4] *New Best* - Acc: 0.7126, HR Recall: 0.5895, HR Spec: 0.9360, Macro F1: 0.5677
+2026-11-23 19:37:52,050 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 4] *New Best* - Acc: 0.7126, HR Recall: 0.5895, HR Spec: 0.9360, Macro F1: 0.5677
+2026-11-23 19:41:28,222 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 5] - Acc: 0.6784, HR Recall: 0.5578, HR Spec: 0.9375, Macro F1: 0.5338 (patience: 1/8)
+2026-11-23 19:41:38,312 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 5] - Acc: 0.6784, HR Recall: 0.5578, HR Spec: 0.9375, Macro F1: 0.5338 (patience: 1/8)
+2026-11-23 19:45:13,354 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 6] - Acc: 0.6732, HR Recall: 0.5625, HR Spec: 0.9326, Macro F1: 0.5236 (patience: 2/8)
+2026-11-23 19:45:22,684 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 6] - Acc: 0.6732, HR Recall: 0.5625, HR Spec: 0.9326, Macro F1: 0.5236 (patience: 2/8)
+2026-11-23 19:48:51,339 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 7] *New Best* - Acc: 0.6672, HR Recall: 0.5968, HR Spec: 0.9261, Macro F1: 0.5281
+2026-11-23 19:49:00,651 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 7] *New Best* - Acc: 0.6672, HR Recall: 0.5968, HR Spec: 0.9261, Macro F1: 0.5281
+2026-11-23 19:52:31,433 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 8] - Acc: 0.6920, HR Recall: 0.5698, HR Spec: 0.9404, Macro F1: 0.5326 (patience: 1/8)
+2026-11-23 19:52:40,489 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 8] - Acc: 0.6920, HR Recall: 0.5698, HR Spec: 0.9404, Macro F1: 0.5326 (patience: 1/8)
+2026-11-23 19:56:12,440 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 9] - Acc: 0.7049, HR Recall: 0.5595, HR Spec: 0.9373, Macro F1: 0.5625 (patience: 2/8)
+2026-11-23 19:56:52,582 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 9] - Acc: 0.7049, HR Recall: 0.5595, HR Spec: 0.9373, Macro F1: 0.5625 (patience: 2/8)
+2026-11-23 20:00:02,043 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 10] - Acc: 0.7057, HR Recall: 0.5367, HR Spec: 0.9475, Macro F1: 0.5706 (patience: 3/8)
+2026-11-23 20:00:12,254 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 10] - Acc: 0.7057, HR Recall: 0.5367, HR Spec: 0.9475, Macro F1: 0.5706 (patience: 3/8)
+2026-11-23 20:03:39,192 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 11] *New Best* - Acc: 0.6801, HR Recall: 0.6265, HR Spec: 0.9267, Macro F1: 0.5452
+2026-11-23 20:03:51,117 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 11] *New Best* - Acc: 0.6801, HR Recall: 0.6265, HR Spec: 0.9267, Macro F1: 0.5452
+2026-11-23 20:07:19,906 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 12] - Acc: 0.7117, HR Recall: 0.5802, HR Spec: 0.9406, Macro F1: 0.5605 (patience: 1/8)
+2026-11-23 20:07:31,387 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 12] - Acc: 0.7117, HR Recall: 0.5802, HR Spec: 0.9406, Macro F1: 0.5605 (patience: 1/8)
+2026-11-23 20:11:01,294 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 13] - Acc: 0.7006, HR Recall: 0.5379, HR Spec: 0.9469, Macro F1: 0.5684 (patience: 2/8)
+2026-11-23 20:11:12,549 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 13] - Acc: 0.7006, HR Recall: 0.5379, HR Spec: 0.9469, Macro F1: 0.5684 (patience: 2/8)
+2026-11-23 20:14:42,698 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 14] - Acc: 0.6766, HR Recall: 0.5653, HR Spec: 0.9328, Macro F1: 0.5621 (patience: 3/8)
+2026-11-23 20:14:56,273 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 14] - Acc: 0.6766, HR Recall: 0.5653, HR Spec: 0.9328, Macro F1: 0.5621 (patience: 3/8)
+2026-11-23 20:18:31,125 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 15] - Acc: 0.6407, HR Recall: 0.5958, HR Spec: 0.9177, Macro F1: 0.5237 (patience: 4/8)
+2026-11-23 20:18:44,925 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 15] - Acc: 0.6407, HR Recall: 0.5958, HR Spec: 0.9177, Macro F1: 0.5237 (patience: 4/8)
+2026-11-23 20:22:16,110 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 16] - Acc: 0.7186, HR Recall: 0.5803, HR Spec: 0.9490, Macro F1: 0.5648 (patience: 5/8)
+2026-11-23 20:22:31,554 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 16] - Acc: 0.7186, HR Recall: 0.5803, HR Spec: 0.9490, Macro F1: 0.5648 (patience: 5/8)
+2026-11-23 20:25:58,461 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 17] - Acc: 0.7271, HR Recall: 0.5802, HR Spec: 0.9470, Macro F1: 0.5733 (patience: 6/8)
+2026-11-23 20:26:14,237 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 17] - Acc: 0.7271, HR Recall: 0.5802, HR Spec: 0.9470, Macro F1: 0.5733 (patience: 6/8)
+2026-11-23 20:29:52,326 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 18] - Acc: 0.6835, HR Recall: 0.5838, HR Spec: 0.9262, Macro F1: 0.5571 (patience: 7/8)
+2026-11-23 20:30:07,945 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 18] - Acc: 0.6835, HR Recall: 0.5838, HR Spec: 0.9262, Macro F1: 0.5571 (patience: 7/8)
+2026-11-23 20:33:42,098 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 19] *New Best* - Acc: 0.7117, HR Recall: 0.6308, HR Spec: 0.9355, Macro F1: 0.5789
+2026-11-23 20:33:58,718 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 19] *New Best* - Acc: 0.7117, HR Recall: 0.6308, HR Spec: 0.9355, Macro F1: 0.5789
+2026-11-23 20:37:23,026 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 20] - Acc: 0.7254, HR Recall: 0.5819, HR Spec: 0.9441, Macro F1: 0.5965 (patience: 1/8)
+2026-11-23 20:37:39,132 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 20] - Acc: 0.7254, HR Recall: 0.5819, HR Spec: 0.9441, Macro F1: 0.5965 (patience: 1/8)
+2026-11-23 20:41:10,469 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 21] - Acc: 0.7066, HR Recall: 0.6165, HR Spec: 0.9320, Macro F1: 0.5863 (patience: 2/8)
+2026-11-23 20:41:27,390 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 21] - Acc: 0.7066, HR Recall: 0.6165, HR Spec: 0.9320, Macro F1: 0.5863 (patience: 2/8)
+2026-11-23 20:44:49,537 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 22] - Acc: 0.7109, HR Recall: 0.6066, HR Spec: 0.9394, Macro F1: 0.5649 (patience: 3/8)
+2026-11-23 20:45:06,045 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 22] - Acc: 0.7109, HR Recall: 0.6066, HR Spec: 0.9394, Macro F1: 0.5649 (patience: 3/8)
+2026-11-23 20:48:40,690 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 23] - Acc: 0.6861, HR Recall: 0.6131, HR Spec: 0.9261, Macro F1: 0.5661 (patience: 4/8)
+2026-11-23 20:48:58,239 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 23] - Acc: 0.6861, HR Recall: 0.6131, HR Spec: 0.9261, Macro F1: 0.5661 (patience: 4/8)
+2026-11-23 20:52:31,645 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 24] - Acc: 0.7357, HR Recall: 0.5865, HR Spec: 0.9422, Macro F1: 0.5985 (patience: 5/8)
+2026-11-23 20:52:49,972 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 24] - Acc: 0.7357, HR Recall: 0.5865, HR Spec: 0.9422, Macro F1: 0.5985 (patience: 5/8)
+2026-11-23 20:56:19,097 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 25] - Acc: 0.7015, HR Recall: 0.5912, HR Spec: 0.9367, Macro F1: 0.5745 (patience: 6/8)
+2026-11-23 20:56:37,429 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 25] - Acc: 0.7015, HR Recall: 0.5912, HR Spec: 0.9367, Macro F1: 0.5745 (patience: 6/8)
+2026-11-23 21:00:08,369 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 26] - Acc: 0.7160, HR Recall: 0.6036, HR Spec: 0.9428, Macro F1: 0.5911 (patience: 7/8)
+2026-11-23 21:00:25,755 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 26] - Acc: 0.7160, HR Recall: 0.6036, HR Spec: 0.9428, Macro F1: 0.5911 (patience: 7/8)
+2026-11-23 21:03:49,802 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 27] - Acc: 0.7032, HR Recall: 0.6187, HR Spec: 0.9359, Macro F1: 0.5841 (patience: 8/8)
+2026-11-23 21:03:49,802 [INFO] skin_lesion.training.trainer: [Fold 2] Early stopping triggered at epoch 27 (patience=8).
+2026-11-23 21:03:49,811 [INFO] train_pipeline: [Fold 2] Learned Temperature: T=0.8888
+2026-11-23 21:03:49,830 [INFO] train_pipeline: [Fold 2] Combined high-risk threshold: 0.631839, validation specificity: 0.9011943539630836 (feasible=True)
+2026-11-23 21:03:49,830 [INFO] train_pipeline: [Fold 2] Tuned Risk Thresholds: {'mel': 0.22, 'bcc': 0.37, 'akiec': 0.14}, Global Cutoff: 0.2240
+2026-11-23 21:04:07,288 [INFO] skin_lesion.training.trainer: [Fold 2 Epoch 27] - Acc: 0.7032, HR Recall: 0.6187, HR Spec: 0.9359, Macro F1: 0.5841 (patience: 8/8)
+2026-11-23 21:04:07,289 [INFO] skin_lesion.training.trainer: [Fold 2] Early stopping triggered at epoch 27 (patience=8).
+2026-11-23 21:04:07,304 [INFO] train_pipeline: [Fold 2] Learned Temperature: T=0.8888
+2026-11-23 21:04:07,321 [INFO] train_pipeline: [Fold 2] Combined high-risk threshold: 0.631839, validation specificity: 0.9011943539630836 (feasible=True)
+2026-11-23 21:04:07,321 [INFO] train_pipeline: [Fold 2] Tuned Risk Thresholds: {'mel': 0.22, 'bcc': 0.37, 'akiec': 0.14}, Global Cutoff: 0.2240
+2026-11-23 21:05:07,402 [INFO] train_pipeline: 
+========================= STARTING FOLD 4/5 =========================
+2026-11-23 21:05:09,886 [INFO] skin_lesion.training.trainer: [FOLD_3_INNER_TRAIN SPLIT] Class distribution: {'akiec': 221, 'bcc': 366, 'bkl': 744, 'df': 76, 'mel': 738, 'nv': 4628, 'vasc': 92}
+2026-11-23 21:05:09,887 [INFO] skin_lesion.training.trainer: [FOLD_3_INNER_VAL SPLIT] Class distribution: {'akiec': 29, 'bcc': 49, 'bkl': 113, 'df': 20, 'mel': 123, 'nv': 783, 'vasc': 19}
+2026-11-23 21:05:10,899 [INFO] skin_lesion.training.trainer: Starting training on fold 3 (35 epochs max, strategy=weighted_ce)
+2026-11-23 21:04:53,462 [INFO] train_pipeline: 
+========================= STARTING FOLD 4/5 =========================
+2026-11-23 21:04:55,901 [INFO] skin_lesion.training.trainer: [FOLD_3_INNER_TRAIN SPLIT] Class distribution: {'akiec': 221, 'bcc': 366, 'bkl': 744, 'df': 76, 'mel': 738, 'nv': 4628, 'vasc': 92}
+2026-11-23 21:04:55,902 [INFO] skin_lesion.training.trainer: [FOLD_3_INNER_VAL SPLIT] Class distribution: {'akiec': 29, 'bcc': 49, 'bkl': 113, 'df': 20, 'mel': 123, 'nv': 783, 'vasc': 19}
+2026-11-23 21:04:56,862 [INFO] skin_lesion.training.trainer: Starting training on fold 3 (35 epochs max, strategy=weighted_ce)
+2026-11-23 21:08:33,951 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 1] *New Best* - Acc: 0.5299, HR Recall: 0.4720, HR Spec: 0.9132, Macro F1: 0.3115
+2026-11-23 21:08:52,506 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 1] *New Best* - Acc: 0.5299, HR Recall: 0.4720, HR Spec: 0.9132, Macro F1: 0.3115
+2026-11-23 21:12:17,094 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 2] *New Best* - Acc: 0.6435, HR Recall: 0.5606, HR Spec: 0.9279, Macro F1: 0.4037
+2026-11-23 21:12:36,059 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 2] *New Best* - Acc: 0.6435, HR Recall: 0.5606, HR Spec: 0.9279, Macro F1: 0.4037
+2026-11-23 21:15:57,931 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 3] *New Best* - Acc: 0.6787, HR Recall: 0.5796, HR Spec: 0.9393, Macro F1: 0.4583
+2026-11-23 21:16:16,484 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 3] *New Best* - Acc: 0.6787, HR Recall: 0.5796, HR Spec: 0.9393, Macro F1: 0.4583
+2026-11-23 21:19:37,942 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 4] - Acc: 0.7086, HR Recall: 0.5611, HR Spec: 0.9540, Macro F1: 0.4845 (patience: 1/8)
+2026-11-23 21:19:56,388 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 4] - Acc: 0.7086, HR Recall: 0.5611, HR Spec: 0.9540, Macro F1: 0.4845 (patience: 1/8)
+2026-11-23 21:23:16,537 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 5] *New Best* - Acc: 0.7086, HR Recall: 0.6452, HR Spec: 0.9330, Macro F1: 0.4821
+2026-11-23 21:23:34,974 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 5] *New Best* - Acc: 0.7086, HR Recall: 0.6452, HR Spec: 0.9330, Macro F1: 0.4821
+2026-11-23 21:26:50,524 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 6] - Acc: 0.6989, HR Recall: 0.6350, HR Spec: 0.9288, Macro F1: 0.4968 (patience: 1/8)
+2026-11-23 21:27:09,298 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 6] - Acc: 0.6989, HR Recall: 0.6350, HR Spec: 0.9288, Macro F1: 0.4968 (patience: 1/8)
+2026-11-23 21:30:40,961 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 7] *New Best* - Acc: 0.7412, HR Recall: 0.6481, HR Spec: 0.9477, Macro F1: 0.5541
+2026-11-23 21:30:59,575 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 7] *New Best* - Acc: 0.7412, HR Recall: 0.6481, HR Spec: 0.9477, Macro F1: 0.5541
+2026-11-23 21:34:13,561 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 8] - Acc: 0.7465, HR Recall: 0.6372, HR Spec: 0.9475, Macro F1: 0.5580 (patience: 1/8)
+2026-11-23 21:34:32,058 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 8] - Acc: 0.7465, HR Recall: 0.6372, HR Spec: 0.9475, Macro F1: 0.5580 (patience: 1/8)
+2026-11-23 21:37:48,538 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 9] - Acc: 0.6963, HR Recall: 0.5826, HR Spec: 0.9351, Macro F1: 0.4753 (patience: 2/8)
+2026-11-23 21:38:06,493 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 9] - Acc: 0.6963, HR Recall: 0.5826, HR Spec: 0.9351, Macro F1: 0.4753 (patience: 2/8)
+2026-11-23 21:41:23,587 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 10] *New Best* - Acc: 0.7174, HR Recall: 0.6638, HR Spec: 0.9386, Macro F1: 0.5270
+2026-11-23 21:41:42,982 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 10] *New Best* - Acc: 0.7174, HR Recall: 0.6638, HR Spec: 0.9386, Macro F1: 0.5270
+2026-11-23 21:45:46,854 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 11] - Acc: 0.6937, HR Recall: 0.6616, HR Spec: 0.9261, Macro F1: 0.4979 (patience: 1/8)
+2026-11-23 21:45:34,631 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 11] - Acc: 0.6937, HR Recall: 0.6616, HR Spec: 0.9261, Macro F1: 0.4979 (patience: 1/8)
+2026-11-23 21:48:59,293 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 12] - Acc: 0.7386, HR Recall: 0.5864, HR Spec: 0.9491, Macro F1: 0.5312 (patience: 2/8)
+2026-11-23 21:49:17,747 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 12] - Acc: 0.7386, HR Recall: 0.5864, HR Spec: 0.9491, Macro F1: 0.5312 (patience: 2/8)
+2026-11-23 21:52:49,809 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 13] - Acc: 0.6954, HR Recall: 0.5803, HR Spec: 0.9441, Macro F1: 0.4859 (patience: 3/8)
+2026-11-23 21:53:09,569 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 13] - Acc: 0.6954, HR Recall: 0.5803, HR Spec: 0.9441, Macro F1: 0.4859 (patience: 3/8)
+2026-11-23 21:56:32,692 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 14] - Acc: 0.7130, HR Recall: 0.6054, HR Spec: 0.9380, Macro F1: 0.5298 (patience: 4/8)
+2026-11-23 21:56:53,721 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 14] - Acc: 0.7130, HR Recall: 0.6054, HR Spec: 0.9380, Macro F1: 0.5298 (patience: 4/8)
+2026-11-23 22:00:19,023 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 15] - Acc: 0.7121, HR Recall: 0.6468, HR Spec: 0.9424, Macro F1: 0.5043 (patience: 5/8)
+2026-11-23 22:00:43,249 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 15] - Acc: 0.7121, HR Recall: 0.6468, HR Spec: 0.9424, Macro F1: 0.5043 (patience: 5/8)
+2026-11-23 22:04:01,182 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 16] - Acc: 0.7183, HR Recall: 0.6556, HR Spec: 0.9350, Macro F1: 0.5483 (patience: 6/8)
+2026-11-23 22:04:23,279 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 16] - Acc: 0.7183, HR Recall: 0.6556, HR Spec: 0.9350, Macro F1: 0.5483 (patience: 6/8)
+2026-11-23 22:07:46,456 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 17] - Acc: 0.7535, HR Recall: 0.5999, HR Spec: 0.9538, Macro F1: 0.5472 (patience: 7/8)
+2026-11-23 22:08:11,054 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 17] - Acc: 0.7535, HR Recall: 0.5999, HR Spec: 0.9538, Macro F1: 0.5472 (patience: 7/8)
+2026-11-23 22:11:38,804 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 18] - Acc: 0.7095, HR Recall: 0.6581, HR Spec: 0.9344, Macro F1: 0.5285 (patience: 8/8)
+2026-11-23 22:11:38,804 [INFO] skin_lesion.training.trainer: [Fold 3] Early stopping triggered at epoch 18 (patience=8).
+2026-11-23 22:11:38,814 [INFO] train_pipeline: [Fold 3] Learned Temperature: T=0.7860
+2026-11-23 22:11:38,832 [INFO] train_pipeline: [Fold 3] Combined high-risk threshold: 0.624215, validation specificity: 0.9005347593582887 (feasible=True)
+2026-11-23 22:11:38,833 [INFO] train_pipeline: [Fold 3] Tuned Risk Thresholds: {'mel': 0.18, 'bcc': 0.28, 'akiec': 0.37}, Global Cutoff: 0.2747
+2026-11-23 22:12:02,728 [INFO] skin_lesion.training.trainer: [Fold 3 Epoch 18] - Acc: 0.7095, HR Recall: 0.6581, HR Spec: 0.9344, Macro F1: 0.5285 (patience: 8/8)
+2026-11-23 22:12:02,728 [INFO] skin_lesion.training.trainer: [Fold 3] Early stopping triggered at epoch 18 (patience=8).
+2026-11-23 22:12:02,752 [INFO] train_pipeline: [Fold 3] Learned Temperature: T=0.7860
+2026-11-23 22:12:02,787 [INFO] train_pipeline: [Fold 3] Combined high-risk threshold: 0.624215, validation specificity: 0.9005347593582887 (feasible=True)
+2026-11-23 22:12:02,787 [INFO] train_pipeline: [Fold 3] Tuned Risk Thresholds: {'mel': 0.18, 'bcc': 0.28, 'akiec': 0.37}, Global Cutoff: 0.2747
+2026-11-23 22:12:26,928 [INFO] train_pipeline: 
+========================= STARTING FOLD 5/5 =========================
+2026-11-23 22:12:29,257 [INFO] skin_lesion.training.trainer: [FOLD_4_INNER_TRAIN SPLIT] Class distribution: {'akiec': 253, 'bcc': 332, 'bkl': 770, 'df': 72, 'mel': 770, 'nv': 4604, 'vasc': 105}
+2026-11-23 22:12:29,257 [INFO] skin_lesion.training.trainer: [FOLD_4_INNER_VAL SPLIT] Class distribution: {'akiec': 27, 'bcc': 47, 'bkl': 125, 'df': 21, 'mel': 125, 'nv': 773, 'vasc': 11}
+2026-11-23 22:12:30,196 [INFO] skin_lesion.training.trainer: Starting training on fold 4 (35 epochs max, strategy=weighted_ce)
+2026-11-23 22:12:49,920 [INFO] train_pipeline: 
+========================= STARTING FOLD 5/5 =========================
+2026-11-23 22:12:52,301 [INFO] skin_lesion.training.trainer: [FOLD_4_INNER_TRAIN SPLIT] Class distribution: {'akiec': 253, 'bcc': 332, 'bkl': 770, 'df': 72, 'mel': 770, 'nv': 4604, 'vasc': 105}
+2026-11-23 22:12:52,301 [INFO] skin_lesion.training.trainer: [FOLD_4_INNER_VAL SPLIT] Class distribution: {'akiec': 27, 'bcc': 47, 'bkl': 125, 'df': 21, 'mel': 125, 'nv': 773, 'vasc': 11}
+2026-11-23 22:12:53,317 [INFO] skin_lesion.training.trainer: Starting training on fold 4 (35 epochs max, strategy=weighted_ce)
+2026-11-23 22:16:12,963 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 1] *New Best* - Acc: 0.5412, HR Recall: 0.5056, HR Spec: 0.9060, Macro F1: 0.3310
+2026-11-23 22:16:36,639 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 1] *New Best* - Acc: 0.5412, HR Recall: 0.5056, HR Spec: 0.9060, Macro F1: 0.3310
+2026-11-23 22:20:32,096 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 2] *New Best* - Acc: 0.6528, HR Recall: 0.6685, HR Spec: 0.9134, Macro F1: 0.4036
+2026-11-23 22:20:25,142 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 2] *New Best* - Acc: 0.6528, HR Recall: 0.6685, HR Spec: 0.9134, Macro F1: 0.4036
+2026-11-23 22:23:34,587 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 3] - Acc: 0.6926, HR Recall: 0.5931, HR Spec: 0.9309, Macro F1: 0.4533 (patience: 1/8)
+2026-11-23 22:23:58,882 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 3] - Acc: 0.6926, HR Recall: 0.5931, HR Spec: 0.9309, Macro F1: 0.4533 (patience: 1/8)
+2026-11-23 22:27:22,229 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 4] - Acc: 0.7121, HR Recall: 0.5806, HR Spec: 0.9433, Macro F1: 0.4934 (patience: 2/8)
+2026-11-23 22:27:45,290 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 4] - Acc: 0.7121, HR Recall: 0.5806, HR Spec: 0.9433, Macro F1: 0.4934 (patience: 2/8)
+2026-11-23 22:31:01,158 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 5] *New Best* - Acc: 0.7104, HR Recall: 0.6846, HR Spec: 0.9364, Macro F1: 0.5066
+2026-11-23 22:31:24,674 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 5] *New Best* - Acc: 0.7104, HR Recall: 0.6846, HR Spec: 0.9364, Macro F1: 0.5066
+2026-11-23 22:34:48,366 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 6] - Acc: 0.6971, HR Recall: 0.6517, HR Spec: 0.9271, Macro F1: 0.5147 (patience: 1/8)
+2026-11-23 22:35:11,669 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 6] - Acc: 0.6971, HR Recall: 0.6517, HR Spec: 0.9271, Macro F1: 0.5147 (patience: 1/8)
+2026-11-23 22:38:25,917 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 7] - Acc: 0.7095, HR Recall: 0.6533, HR Spec: 0.9493, Macro F1: 0.5105 (patience: 2/8)
+2026-11-23 22:38:49,481 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 7] - Acc: 0.7095, HR Recall: 0.6533, HR Spec: 0.9493, Macro F1: 0.5105 (patience: 2/8)
+2026-11-23 22:42:07,281 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 8] - Acc: 0.7219, HR Recall: 0.6025, HR Spec: 0.9454, Macro F1: 0.5396 (patience: 3/8)
+2026-11-23 22:42:32,611 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 8] - Acc: 0.7219, HR Recall: 0.6025, HR Spec: 0.9454, Macro F1: 0.5396 (patience: 3/8)
+2026-11-23 22:45:48,593 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 9] *New Best* - Acc: 0.6864, HR Recall: 0.6969, HR Spec: 0.9288, Macro F1: 0.5194
+2026-11-23 22:46:14,375 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 9] *New Best* - Acc: 0.6864, HR Recall: 0.6969, HR Spec: 0.9288, Macro F1: 0.5194
+2026-11-23 22:49:33,444 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 10] - Acc: 0.7511, HR Recall: 0.6604, HR Spec: 0.9555, Macro F1: 0.5449 (patience: 1/8)
+2026-11-23 22:49:58,093 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 10] - Acc: 0.7511, HR Recall: 0.6604, HR Spec: 0.9555, Macro F1: 0.5449 (patience: 1/8)
+2026-11-23 22:53:28,841 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 11] - Acc: 0.7369, HR Recall: 0.6845, HR Spec: 0.9423, Macro F1: 0.5452 (patience: 2/8)
+2026-11-23 22:53:54,551 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 11] - Acc: 0.7369, HR Recall: 0.6845, HR Spec: 0.9423, Macro F1: 0.5452 (patience: 2/8)
+2026-11-23 22:57:20,829 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 12] - Acc: 0.7068, HR Recall: 0.6667, HR Spec: 0.9351, Macro F1: 0.5337 (patience: 3/8)
+2026-11-23 22:57:46,735 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 12] - Acc: 0.7068, HR Recall: 0.6667, HR Spec: 0.9351, Macro F1: 0.5337 (patience: 3/8)
+2026-11-23 23:01:29,422 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 13] - Acc: 0.7334, HR Recall: 0.6255, HR Spec: 0.9446, Macro F1: 0.5362 (patience: 4/8)
+2026-11-23 23:01:53,355 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 13] - Acc: 0.7334, HR Recall: 0.6255, HR Spec: 0.9446, Macro F1: 0.5362 (patience: 4/8)
+2026-11-23 23:05:10,138 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 14] - Acc: 0.7440, HR Recall: 0.6615, HR Spec: 0.9487, Macro F1: 0.5642 (patience: 5/8)
+2026-11-23 23:05:34,428 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 14] - Acc: 0.7440, HR Recall: 0.6615, HR Spec: 0.9487, Macro F1: 0.5642 (patience: 5/8)
+2026-11-23 23:09:09,661 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 15] - Acc: 0.7458, HR Recall: 0.6669, HR Spec: 0.9446, Macro F1: 0.5807 (patience: 6/8)
+2026-11-23 23:09:33,209 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 15] - Acc: 0.7458, HR Recall: 0.6669, HR Spec: 0.9446, Macro F1: 0.5807 (patience: 6/8)
+2026-11-23 23:12:59,987 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 16] - Acc: 0.7192, HR Recall: 0.6645, HR Spec: 0.9435, Macro F1: 0.5532 (patience: 7/8)
+2026-11-23 23:13:22,060 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 16] - Acc: 0.7192, HR Recall: 0.6645, HR Spec: 0.9435, Macro F1: 0.5532 (patience: 7/8)
+2026-11-23 23:16:41,625 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 17] - Acc: 0.7378, HR Recall: 0.5981, HR Spec: 0.9420, Macro F1: 0.5595 (patience: 8/8)
+2026-11-23 23:16:41,625 [INFO] skin_lesion.training.trainer: [Fold 4] Early stopping triggered at epoch 17 (patience=8).
+2026-11-23 23:16:41,659 [INFO] train_pipeline: [Fold 4] Learned Temperature: T=0.8280
+2026-11-23 23:16:41,688 [INFO] train_pipeline: [Fold 4] Combined high-risk threshold: 0.724130, validation specificity: 0.9 (feasible=True)
+2026-11-23 23:16:41,688 [INFO] train_pipeline: [Fold 4] Tuned Risk Thresholds: {'mel': 0.28, 'bcc': 0.23, 'akiec': 0.35}, Global Cutoff: 0.2950
+2026-11-23 23:17:09,912 [INFO] skin_lesion.training.trainer: [Fold 4 Epoch 17] - Acc: 0.7378, HR Recall: 0.5981, HR Spec: 0.9420, Macro F1: 0.5595 (patience: 8/8)
+2026-11-23 23:17:09,912 [INFO] skin_lesion.training.trainer: [Fold 4] Early stopping triggered at epoch 17 (patience=8).
+2026-11-23 23:17:09,932 [INFO] train_pipeline: [Fold 4] Learned Temperature: T=0.8280
+2026-11-23 23:17:09,964 [INFO] train_pipeline: [Fold 4] Combined high-risk threshold: 0.724130, validation specificity: 0.9 (feasible=True)
+2026-11-23 23:17:09,965 [INFO] train_pipeline: [Fold 4] Tuned Risk Thresholds: {'mel': 0.28, 'bcc': 0.23, 'akiec': 0.35}, Global Cutoff: 0.2950
+2026-11-23 23:17:33,465 [INFO] train_pipeline: 
+Selecting deployment model bundle from inner-validation performance...
+2026-11-23 23:17:33,466 [INFO] train_pipeline: Selected Fold 1 as deployment model bundle: HR Recall: 0.6994, HR Spec: 0.9198, Macro-F1: 0.5379
+2026-11-23 23:17:33,646 [INFO] train_pipeline: Exported deployment bundle to: artifacts/convnext/bundles/model_bundle.pth
+2026-11-23 23:17:34,388 [INFO] train_pipeline: Exported validated OOF predictions (10015 rows) to: artifacts/convnext/reports/oof_predictions.parquet
+2026-11-23 23:17:36,142 [INFO] train_pipeline: Visual dashboards successfully exported to: artifacts/convnext/reports/visuals
+2026-11-23 23:17:36,143 [INFO] train_pipeline: Exported CV summary report to: artifacts/convnext/reports/cv_summary.json
+2026-11-23 23:17:51,446 [INFO] train_pipeline: 
+Selecting deployment model bundle from inner-validation performance...
+2026-11-23 23:17:51,446 [INFO] train_pipeline: Selected Fold 1 as deployment model bundle: HR Recall: 0.6994, HR Spec: 0.9198, Macro-F1: 0.5379
+2026-11-23 23:17:51,571 [INFO] train_pipeline: Exported deployment bundle to: artifacts/convnext/bundles/model_bundle.pth
+2026-11-23 23:17:52,133 [INFO] train_pipeline: Exported validated OOF predictions (10015 rows) to: artifacts/convnext/reports/oof_predictions.parquet
+2026-11-23 23:17:53,473 [INFO] train_pipeline: Visual dashboards successfully exported to: artifacts/convnext/reports/visuals
+2026-11-23 23:17:53,473 [INFO] train_pipeline: Exported CV summary report to: artifacts/convnext/reports/cv_summary.json
