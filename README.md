@@ -2,7 +2,17 @@
 
 Research prototype for 7-class HAM10000 dermoscopy classification using pretrained DINOv2 (`dinov2_vits14`) plus a linear head. **Not a diagnostic device.**
 
-This repo currently contains the **directory scaffold** from the Software Design Document (reconciled with the PRD). Training and inference logic is still stubbed.
+The repository includes the DINOv2 training and inference pipeline, calibrated triage policy, pooled cross-validation evaluation artifacts, model card, consent-based SQLite case history, and a Streamlit research dashboard. It is **not a certified diagnostic device**.
+
+## Launch the dashboard
+
+From the repository root, install the dependencies from `requirements.txt` and run:
+
+```powershell
+python scripts/run_app.py
+```
+
+The dashboard loads the deployment bundle from `artifacts/bundles/`, reads evaluation artifacts from `artifacts/reports/`, and uses `configs/config.yaml` for quality-gate and persistence settings. If the bundle or optional reports are missing, the affected workflows show an explanatory state.
 
 ## Where to put HAM10000
 

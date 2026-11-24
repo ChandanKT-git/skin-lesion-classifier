@@ -171,11 +171,19 @@ class PredictionRepository:
         if filters.get("max_confidence") is not None:
             clauses.append("confidence <= ?")
             params.append(float(filters["max_confidence"]))
+        if filters.get("risk_only"):
+            clauses.append("risk_flags_json != '[]'")
+        if filters.get("search"):
+            clauses.append("(instr(lower(prediction_id), lower(?)) > 0 OR instr(lower(model_version), lower(?)) > 0)")
+            params.extend([str(filters["search"]), str(filters["search"])])
+        if filters.get("max_confidence") is not None:
+            clauses.append("confidence <= ?")
+            params.append(float(filters["max_confidence"]))
         if filters.get("inconclusive") is not None:
             clauses.append("inconclusive = ?")
             params.append(int(bool(filters["inconclusive"])))
         unknown = set(filters) - {
-            "start_date", "end_date", "predicted_class", "min_confidence", "max_confidence", "inconclusive"
+            "start_date", "end_date", "predicted_class", "min_confidence", "max_confidence", "inconclusive", "risk_only", "search"
         }
         if unknown:
             raise PersistenceError(f"Unknown history filters: {sorted(unknown)}")

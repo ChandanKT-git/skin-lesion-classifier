@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -17,7 +18,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--output", default="artifacts/reports/oof_evaluation.json")
     args = parser.parse_args(argv)
 
-    config = ConfigManager(args.config).load()
+    config_manager = ConfigManager(args.config)
+    config = config_manager.load()
     class_order = config["model"]["class_order"]
     evaluator = OOFEvaluator(
         class_order=class_order,
@@ -33,6 +35,18 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     )
     report["bootstrap_method"] = "lesion_id cluster percentile bootstrap"
     report["bootstrap_seed"] = config["system"]["seed"]
+
+    oof_path = Path(args.oof)
+    oof_stat = oof_path.stat()
+    report["evaluation_metadata"] = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source_oof": str(oof_path),
+        "source_oof_mtime_ns": oof_stat.st_mtime_ns,
+        "source_oof_size_bytes": oof_stat.st_size,
+        "config_hash": config_manager.config_hash,
+        "fold_indices": sorted(int(value) for value in predictions["fold_idx"].unique()),
+        "model_versions": sorted(str(value) for value in predictions["model_version"].unique()),
+    }
 
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)

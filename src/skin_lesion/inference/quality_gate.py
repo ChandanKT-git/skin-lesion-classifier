@@ -1,9 +1,10 @@
 import io
+import math
 from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 
 class QualityGate:
@@ -16,12 +17,21 @@ class QualityGate:
 
     def __init__(
         self,
-        blur_threshold: float = 100.0,
+        blur_threshold: float = 20.0,
+        blur_warning_threshold: Optional[float] = None,
         min_width: int = 224,
         min_height: int = 224,
         supported_formats: Optional[List[str]] = None,
     ):
         self.blur_threshold = float(blur_threshold)
+        if not math.isfinite(self.blur_threshold) or self.blur_threshold < 0:
+            raise ValueError("blur_threshold must be finite and non-negative")
+        if blur_warning_threshold is None:
+            blur_warning_threshold = max(35.0, self.blur_threshold)
+        self.blur_warning_threshold = float(blur_warning_threshold)
+        if (not math.isfinite(self.blur_warning_threshold)
+                or self.blur_warning_threshold < self.blur_threshold):
+            raise ValueError("blur_warning_threshold must be finite and at least blur_threshold")
         self.min_width = int(min_width)
         self.min_height = int(min_height)
         self.supported_formats = [
@@ -38,14 +48,18 @@ class QualityGate:
 
     def strip_exif(self, pil_image: Image.Image) -> Image.Image:
         """Creates a new in-memory RGB Image with all EXIF tags and metadata stripped."""
-        rgb_image = pil_image.convert("RGB")
+        oriented = ImageOps.exif_transpose(pil_image)
+        rgb_image = oriented.convert("RGB")
         # Rebuilding from pure pixel data guarantees no metadata or EXIF tags persist
         return Image.fromarray(np.array(rgb_image, copy=True))
 
     def compute_blur_score(self, image_array: np.ndarray) -> float:
         """Calculates image sharpness score via the variance of the Laplacian.
 
-        Higher score = sharper image; scores below blur_threshold are considered blurry.
+        Higher score = sharper image. This is computed on the decoded, EXIF-stripped
+        upload at its original dimensions, before any model resize or normalization.
+        Scores below blur_threshold are rejected; scores below
+        blur_warning_threshold pass with a focus advisory in the UI.
         """
         if len(image_array.shape) == 3:
             gray = cv2.cvtColor(image_array, cv2.COLOR_RGB2GRAY)
@@ -97,17 +111,18 @@ class QualityGate:
                         0.0,
                     )
 
-                # 3. Minimum dimension check
-                if img.width < self.min_width or img.height < self.min_height:
+                # Apply EXIF orientation before dimensions and sharpness are assessed.
+                sanitized_image = self.strip_exif(img)
+
+                # 3. Minimum dimension check uses the displayed orientation.
+                width, height = sanitized_image.size
+                if width < self.min_width or height < self.min_height:
                     return (
                         False,
-                        f"Image resolution ({img.width}x{img.height}) is below minimum requirement ({self.min_width}x{self.min_height}).",
+                        f"Image resolution ({width}x{height}) is below minimum requirement ({self.min_width}x{self.min_height}).",
                         None,
                         0.0,
                     )
-
-                # 4. EXIF stripping & sanitization
-                sanitized_image = self.strip_exif(img)
 
         except (UnidentifiedImageError, OSError, ValueError) as exc:
             return (
@@ -123,7 +138,7 @@ class QualityGate:
         if blur_score < self.blur_threshold:
             return (
                 False,
-                f"Image is excessively blurry (sharpness score {blur_score:.1f} < threshold {self.blur_threshold:.1f}).",
+                f"Image is excessively blurry (severe-blur rejection; sharpness score {blur_score:.1f} < minimum {self.blur_threshold:.1f}).",
                 sanitized_image,
                 blur_score,
             )

@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def main() -> None:
-    app = Path("src/skin_lesion/app/streamlit_app.py")
+    app = Path(__file__).resolve().parents[1] / "src" / "skin_lesion" / "app" / "streamlit_app.py"
     subprocess.check_call([sys.executable, "-m", "streamlit", "run", str(app)])
 
 

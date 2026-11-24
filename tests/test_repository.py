@@ -112,7 +112,11 @@ def test_list_predictions_filters_and_pagination(repo):
     assert [r.prediction_id for r in repo.list_predictions(limit=1, offset=1)] == ["b"]
     assert [r.prediction_id for r in repo.list_predictions({"predicted_class": "nv"})] == ["c", "b"]
     assert [r.prediction_id for r in repo.list_predictions({"min_confidence": 0.5})] == ["c", "a"]
+    assert [r.prediction_id for r in repo.list_predictions({"max_confidence": 0.5})] == ["b"]
     assert [r.prediction_id for r in repo.list_predictions({"inconclusive": True})] == ["b"]
+    assert [r.prediction_id for r in repo.list_predictions({"risk_only": True})] == ["a"]
+    assert [r.prediction_id for r in repo.list_predictions({"search": "0.1.0"})] == ["c", "b", "a"]
+    assert [r.prediction_id for r in repo.list_predictions({"search": "b"})] == ["b"]
     window = {"start_date": base + timedelta(hours=12), "end_date": base + timedelta(days=1, hours=12)}
     assert [r.prediction_id for r in repo.list_predictions(window)] == ["b"]
     assert repo.count_predictions({"predicted_class": "nv"}) == 2

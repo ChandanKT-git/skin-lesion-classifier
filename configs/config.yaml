@@ -55,7 +55,10 @@ quality_gate:
   enabled: true
   supported_formats: ["JPEG", "PNG"]
   min_resolution: [224, 224]
-  blur_threshold: 100.0
+  # Empirical HAM10000 calibration: reject only below the sampled lower-tail floor;
+  # scores below the advisory threshold pass with a focus warning in the dashboard.
+  blur_threshold: 20.0
+  blur_warning_threshold: 35.0
 
 evaluation:
   high_risk_classes: ["mel", "bcc", "akiec"]

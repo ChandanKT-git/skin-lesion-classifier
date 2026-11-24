@@ -127,9 +127,12 @@ class HistoryManager:
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
         inconclusive: Optional[bool] = None,
+        max_confidence: Optional[float] = None,
+        risk_only: bool = False,
+        search: Optional[str] = None,
     ) -> List[HistoryRecord]:
         return self.repository.list_predictions(
-            self._filters(class_filter, min_confidence, start_date, end_date, inconclusive), limit, offset
+            self._filters(class_filter, min_confidence, start_date, end_date, inconclusive, max_confidence, risk_only, search), limit, offset
         )
 
     def count_history(
@@ -139,19 +142,25 @@ class HistoryManager:
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
         inconclusive: Optional[bool] = None,
+        max_confidence: Optional[float] = None,
+        risk_only: bool = False,
+        search: Optional[str] = None,
     ) -> int:
         return self.repository.count_predictions(
-            self._filters(class_filter, min_confidence, start_date, end_date, inconclusive)
+            self._filters(class_filter, min_confidence, start_date, end_date, inconclusive, max_confidence, risk_only, search)
         )
 
     @staticmethod
-    def _filters(class_filter, min_confidence, start_date, end_date, inconclusive) -> Dict[str, Any]:
+    def _filters(class_filter, min_confidence, start_date, end_date, inconclusive, max_confidence=None, risk_only=False, search=None) -> Dict[str, Any]:
         return {
             "predicted_class": class_filter,
             "min_confidence": min_confidence,
             "start_date": start_date,
             "end_date": end_date,
             "inconclusive": inconclusive,
+            "max_confidence": max_confidence,
+            "risk_only": risk_only,
+            "search": search,
         }
 
     def load_image(self, record: HistoryRecord) -> Optional[Image.Image]:

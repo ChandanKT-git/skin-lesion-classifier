@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
@@ -162,8 +163,14 @@ class ConfigManager:
             or not all(isinstance(dim, int) and dim > 0 for dim in qg_cfg["min_resolution"])
         ):
             raise ConfigError("Field 'quality_gate.min_resolution' must be a list/tuple of two positive integers [width, height]")
-        if not isinstance(qg_cfg["blur_threshold"], (int, float)) or qg_cfg["blur_threshold"] < 0:
-            raise ConfigError("Field 'quality_gate.blur_threshold' must be a non-negative float")
+        blur_threshold = qg_cfg["blur_threshold"]
+        if (isinstance(blur_threshold, bool) or not isinstance(blur_threshold, (int, float))
+                or not math.isfinite(float(blur_threshold)) or blur_threshold < 0):
+            raise ConfigError("Field 'quality_gate.blur_threshold' must be a finite non-negative float")
+        warning_threshold = qg_cfg.get("blur_warning_threshold", 35.0)
+        if (isinstance(warning_threshold, bool) or not isinstance(warning_threshold, (int, float))
+                or not math.isfinite(float(warning_threshold)) or warning_threshold < blur_threshold):
+            raise ConfigError("Field 'quality_gate.blur_warning_threshold' must be finite and at least blur_threshold")
 
         # 8. Section: evaluation
         eval_cfg = cfg["evaluation"]

@@ -21,7 +21,7 @@ REQUIRED_SECTIONS = (
     "## 2. Intended Use",
     "## 3. Out-of-Scope Use",
     "## 4. Training Data & Representation Gaps",
-    "## 5. Pooled 5-Fold Cross-Validation Results",
+    "## 5. Pooled OOF Cross-Validation Results",
     "## 6. Calibration",
     "## 7. Known Biases & Label Noise",
     "## 8. Pooled CV Performance vs. Deployed Checkpoint",
@@ -80,12 +80,13 @@ class ModelCardGenerator:
             "| Field | Value |",
             "|---|---|",
             f"| Model version | `{md['model_version']}` |",
-            f"| Architecture | Frozen `{md['backbone_name']}` (DINOv2 ViT-S/14, 384-dim CLS embedding) + 7-class linear head |",
-            f"| Input | {md.get('input_size', 224)}×{md.get('input_size', 224)} RGB dermoscopy, bicubic resize + center crop, ImageNet normalization |",
-            f"| Class imbalance strategy | `{md.get('imbalance_strategy', 'n/a')}` |",
+            f"| Architecture | `{md.get('architecture') or md['backbone_name']}` |",
+            f"| Class count | {md.get('n_classes', 'n/a')} |",
+            f"| Input | {md.get('input_size', 'n/a')}×{md.get('input_size', 'n/a')} · {md.get('preprocessing_description') or 'preprocessing details unavailable'} |",
+            f"| Class imbalance strategy | `{md.get('imbalance_strategy') or 'Unavailable'}` |",
             f"| Config SHA-256 | `{md['config_hash']}` |",
             f"| Deployed bundle fold | {'n/a' if fold is None else f'Fold {fold}'} |",
-            f"| Cross-validation | {md.get('n_folds', 'n/a')} outer folds, `StratifiedGroupKFold` grouped on `lesion_id` |",
+            f"| Cross-validation | {md.get('n_folds') if md.get('n_folds') is not None else 'Unavailable'} outer folds, `StratifiedGroupKFold` grouped on `lesion_id` |",
             f"| Card generated | {md.get('generated_at') or datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} |",
             "",
         ]
@@ -97,29 +98,30 @@ class ModelCardGenerator:
         return lines
 
     @staticmethod
-    def _intended_use() -> List[str]:
+    def _intended_use(class_order: Sequence[str], input_size: Optional[int]) -> List[str]:
+        mapped_classes = ", ".join(f"`{name}`" for name in class_order)
         return [
             "## 2. Intended Use",
             "",
             DISCLAIMER,
             "",
-            "- **Purpose:** research into dermoscopy triage support — ranking 7 HAM10000 lesion classes, "
+            f"- **Purpose:** research into dermoscopy triage support — ranking {len(class_order)} configured lesion classes ({mapped_classes}), "
             "flagging high-risk classes (`mel`, `bcc`, `akiec`) independently of the top-1 class, and "
             "marking low-confidence cases as *inconclusive* for clinician review.",
             "- **Users:** researchers and clinicians evaluating screening-support workflows under supervision.",
-            "- **Inputs:** a single dermoscopic image of one lesion (JPEG/PNG, at least 224×224, passing the blur gate).",
+            f"- **Inputs:** a single dermoscopic image of one lesion; accepted dimensions and formats are enforced by the configured quality gate{f' (minimum {input_size}×{input_size})' if input_size else ''}.",
             "",
         ]
 
     @staticmethod
-    def _out_of_scope() -> List[str]:
+    def _out_of_scope(class_order: Sequence[str]) -> List[str]:
         return [
             "## 3. Out-of-Scope Use",
             "",
             "- Clinical (non-dermoscopic) close-up photographs and smartphone photos without a dermatoscope.",
             "- Any non-dermoscopic, histopathology, or whole-body images.",
-            "- Lesion types outside the 7 HAM10000 classes (e.g. squamous cell carcinoma beyond Bowen's disease, "
-            "Merkel cell carcinoma, mucosal or nail lesions) — the model will still force one of 7 labels.",
+            f"- Lesion types outside the configured {len(class_order)} classes ({', '.join(class_order)}) (e.g. squamous cell carcinoma beyond Bowen's disease, "
+            f"Merkel cell carcinoma, mucosal or nail lesions) — the model will still force one of {len(class_order)} labels.",
             "- Paediatric populations and anatomical sites under-represented in HAM10000.",
             "- Autonomous diagnosis, treatment decisions, or replacing biopsy.",
             "",
@@ -133,7 +135,7 @@ class ModelCardGenerator:
             "",
             f"HAM10000 dermoscopy dataset (CC BY-NC 4.0), {report['sample_count']} images evaluated out-of-fold.",
             "",
-            "| Class | Description | Images | Share |",
+            "| Class | Description | OOF evaluation support | Share |",
             "|---|---|---:|---:|",
         ]
         for cls in report["class_order"]:
@@ -157,14 +159,24 @@ class ModelCardGenerator:
         return lines
 
     def _results(self, report: Mapping[str, Any], ci: Mapping[str, Any]) -> List[str]:
+        matrix = report["confusion_matrix"]
+        order = report["class_order"]
+        total = sum(sum(float(value) for value in row) for row in matrix)
+        specificity = {}
+        for i, cls in enumerate(order):
+            tp = float(matrix[i][i])
+            fp = sum(float(matrix[row][i]) for row in range(len(order)) if row != i)
+            fn = sum(float(matrix[i][col]) for col in range(len(order)) if col != i)
+            tn = total - tp - fp - fn
+            specificity[cls] = tn / (tn + fp) if tn + fp else None
         lines = [
-            "## 5. Pooled 5-Fold Cross-Validation Results",
+            "## 5. Pooled OOF Cross-Validation Results",
             "",
             "Metrics pool every image's prediction from the fold in which it was held out (out-of-fold). "
             "95% CIs use a lesion-grouped percentile bootstrap.",
             "",
-            "| Class | Recall (sensitivity) | 95% CI | Precision | F1 | Support |",
-            "|---|---:|---:|---:|---:|---:|",
+            "| Class | Recall (sensitivity) | 95% CI | Precision | Specificity | F1 | Support |",
+            "|---|---:|---:|---:|---:|---:|---:|",
         ]
         for cls in report["class_order"]:
             interval = ci.get(cls) or {}
@@ -176,7 +188,7 @@ class ModelCardGenerator:
             label = f"**`{cls}`** ⚠️" if cls in self.high_risk_classes else f"`{cls}`"
             lines.append(
                 f"| {label} | {_fmt(report['per_class_recall'].get(cls))} | {ci_text} | "
-                f"{_fmt(report['per_class_precision'].get(cls))} | {_fmt(report['per_class_f1'].get(cls))} | "
+                f"{_fmt(report['per_class_precision'].get(cls))} | {_fmt(specificity.get(cls))} | {_fmt(report['per_class_f1'].get(cls))} | "
                 f"{report['per_class_support'].get(cls, 0)} |"
             )
 
@@ -213,6 +225,7 @@ class ModelCardGenerator:
     @staticmethod
     def _calibration(report: Mapping[str, Any], md: Mapping[str, Any]) -> List[str]:
         temps = md.get("fold_temperatures") or {}
+        bin_label = f"{md['ece_bins']} equal-width bins" if md.get("ece_bins") is not None else "equal-width bins; bin count unavailable"
         lines = [
             "## 6. Calibration",
             "",
@@ -227,14 +240,14 @@ class ModelCardGenerator:
                 + ", ".join(f"fold {k}: {_fmt(v, 4)}" for k, v in sorted(temps.items(), key=lambda kv: int(kv[0])))
             )
         lines += [
-            f"- **ECE before scaling (pooled OOF, 15 bins):** {_fmt(report['ece_before_temperature_scaling'], 4)}",
-            f"- **ECE after scaling (pooled OOF, 15 bins):** {_fmt(report['ece_after_temperature_scaling'], 4)}",
+            f"- **ECE before scaling (pooled OOF, {bin_label}):** {_fmt(report['ece_before_temperature_scaling'], 4)}",
+            f"- **ECE after scaling (pooled OOF, {bin_label}):** {_fmt(report['ece_after_temperature_scaling'], 4)}",
             "",
         ]
         return lines
 
     @staticmethod
-    def _biases() -> List[str]:
+    def _biases(class_order: Sequence[str]) -> List[str]:
         return [
             "## 7. Known Biases & Label Noise",
             "",
@@ -245,7 +258,7 @@ class ModelCardGenerator:
             "lighting, rulers, ink markings, and hair can act as spurious cues.",
             "- **Prevalence shift:** HAM10000 class frequencies do not match primary-care or screening "
             "populations, so precision and predictive values will differ in deployment.",
-            "- **Closed-set assumption:** every input is assigned one of 7 classes; unfamiliar lesions are "
+            f"- **Closed-set assumption:** every input is assigned one of {len(class_order)} configured classes; unfamiliar lesions are "
             "not detected as out-of-distribution beyond the low-confidence *inconclusive* flag.",
             "",
         ]
@@ -259,7 +272,7 @@ class ModelCardGenerator:
             "## 8. Pooled CV Performance vs. Deployed Checkpoint",
             "",
             "- **Sections 5–6 report the procedure, not the served file.** They pool out-of-fold predictions "
-            f"from {md.get('n_folds', 'all')} separately trained fold models.",
+            f"from {md.get('n_folds') if md.get('n_folds') is not None else 'an unavailable number of'} separately trained fold models.",
             f"- **The served bundle is a single fold model ({'n/a' if fold is None else f'fold {fold}'}).** "
             "It was chosen on inner-validation data only: maximize mean high-risk recall subject to mean "
             "high-risk specificity ≥ 0.80, ties broken by macro F1. Its own outer-test performance is part "
@@ -284,18 +297,18 @@ class ModelCardGenerator:
         self._validate(metrics_report, metadata)
         ci = metrics_report.get("per_class_recall_95_ci") or {}
         lines: List[str] = [
-            f"# Model Card — Skin Lesion Classifier v{metadata['model_version']}",
+            f"# DermaAI Skin Lesion Classifier v{metadata['model_version']}",
             "",
             f"> {DISCLAIMER}",
             "",
         ]
         lines += self._details(metadata)
-        lines += self._intended_use()
-        lines += self._out_of_scope()
+        lines += self._intended_use(metrics_report["class_order"], metadata.get("input_size"))
+        lines += self._out_of_scope(metrics_report["class_order"])
         lines += self._training_data(metrics_report)
         lines += self._results(metrics_report, ci)
         lines += self._calibration(metrics_report, metadata)
-        lines += self._biases()
+        lines += self._biases(metrics_report["class_order"])
         lines += self._cv_vs_deployed(metadata)
         return "\n".join(lines).rstrip() + "\n"
 
@@ -314,16 +327,25 @@ def build_metadata(
 ) -> Dict[str, Any]:
     """Assembles card metadata from config, cv_summary.json and (optionally) the served bundle."""
     cv_summary = dict(cv_summary or {})
+    cv_config_matches = bool(cv_summary.get("config_hash") and cv_summary.get("config_hash") == config_hash)
     folds = cv_summary.get("folds") or []
     deployed = cv_summary.get("deployed_fold_idx")
     deployed_fold = next((f for f in folds if f.get("fold_idx") == deployed), {})
+    if bundle is not None:
+        bundle_fold = bundle.metadata.get("deployment_fold")
+        deployed = bundle_fold
+        deployed_fold = next((f for f in folds if f.get("fold_idx") == deployed), {}) if deployed is not None else {}
     md: Dict[str, Any] = {
-        "model_version": cv_summary.get("model_version") or "0.1.0",
+        "model_version": cv_summary.get("model_version"),
         "config_hash": cv_summary.get("config_hash") or config_hash,
-        "backbone_name": config["model"]["backbone_name"],
-        "input_size": config["model"]["input_size"],
-        "imbalance_strategy": config["training"]["imbalance_strategy"],
-        "n_folds": cv_summary.get("n_folds_executed") or config["data"]["n_outer_folds"],
+        "backbone_name": config.get("model", {}).get("backbone_name"),
+        "input_size": config.get("model", {}).get("input_size"),
+        "n_classes": len(config.get("model", {}).get("class_order") or []),
+        "architecture": config.get("model", {}).get("backbone_name"),
+        "preprocessing_description": None,
+        "imbalance_strategy": config.get("training", {}).get("imbalance_strategy"),
+        "ece_bins": config.get("evaluation", {}).get("ece_bins") if cv_config_matches else None,
+        "n_folds": cv_summary.get("n_folds_executed"),
         "oof_run_scope": cv_summary.get("oof_run_scope"),
         "deployed_fold_idx": deployed,
         "fold_temperatures": {str(f["fold_idx"]): f.get("temperature") for f in folds if "fold_idx" in f},
@@ -337,14 +359,29 @@ def build_metadata(
         },
     }
     if bundle is not None:
+        config_matches_bundle = bool(config_hash and config_hash == bundle.config_hash)
         md.update({
             "model_version": bundle.model_version,
             "config_hash": bundle.config_hash,
             "backbone_name": bundle.backbone_name,
             "input_size": bundle.input_size,
+            "n_classes": len(bundle.class_order),
+            "architecture": bundle.backbone_name,
+            "preprocessing_description": ", ".join(
+                f"{key}={value}" for key, value in bundle.preprocessing_config.items()
+            ) or None,
+            "imbalance_strategy": md["imbalance_strategy"] if config_matches_bundle else None,
             "temperature": bundle.temperature,
             "high_risk_thresholds": dict(bundle.high_risk_thresholds),
             "global_confidence_threshold": bundle.global_confidence_threshold,
-            "deployed_fold_idx": bundle.metadata.get("deployment_fold", md["deployed_fold_idx"]),
+            "deployed_fold_idx": bundle.metadata.get("deployment_fold"),
+            "deployed_validation_metrics": dict(
+                bundle.metadata.get("validation_metrics")
+                or {
+                    k: deployed_fold[k]
+                    for k in ("high_risk_recall_mean", "high_risk_specificity_mean", "macro_f1")
+                    if k in deployed_fold
+                }
+            ),
         })
     return md
