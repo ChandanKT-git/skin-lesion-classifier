@@ -1,0 +1,120 @@
+{
+  "model_version": "0.1.0",
+  "config_hash": "4b6bf84a16df6648e9e543caec87f529f8b8751c05853d41bde7f70e860f1acd",
+  "deployed_fold_idx": 1,
+  "n_folds_executed": 5,
+  "oof_run_scope": "full_five_fold",
+  "oof_coverage_validation": "exact_source_image_id_set",
+  "folds": [
+    {
+      "fold_idx": 0,
+      "high_risk_recall_mean": 0.6416,
+      "high_risk_specificity_mean": 0.9178,
+      "macro_f1": 0.5187,
+      "temperature": 0.9493192180136315,
+      "high_risk_thresholds": {
+        "mel": 0.26,
+        "bcc": 0.22,
+        "akiec": 0.21
+      },
+      "global_confidence_threshold": 0.3153,
+      "high_risk_policy": {
+        "threshold": 0.7535474479664117,
+        "sensitivity": 0.6244131455399061,
+        "specificity": 0.9001109877913429,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 213,
+        "negative_count": 901
+      }
+    },
+    {
+      "fold_idx": 1,
+      "high_risk_recall_mean": 0.6994,
+      "high_risk_specificity_mean": 0.9198,
+      "macro_f1": 0.5379,
+      "temperature": 1.012817329907282,
+      "high_risk_thresholds": {
+        "mel": 0.3,
+        "bcc": 0.3,
+        "akiec": 0.23
+      },
+      "global_confidence_threshold": 0.3051,
+      "high_risk_policy": {
+        "threshold": 0.7514309734106064,
+        "sensitivity": 0.6778846153846154,
+        "specificity": 0.9034028540065862,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 208,
+        "negative_count": 911
+      }
+    },
+    {
+      "fold_idx": 2,
+      "high_risk_recall_mean": 0.6308,
+      "high_risk_specificity_mean": 0.9355,
+      "macro_f1": 0.5789,
+      "temperature": 0.8888346838221021,
+      "high_risk_thresholds": {
+        "mel": 0.22,
+        "bcc": 0.37,
+        "akiec": 0.14
+      },
+      "global_confidence_threshold": 0.224,
+      "high_risk_policy": {
+        "threshold": 0.6318386867642403,
+        "sensitivity": 0.6370967741935484,
+        "specificity": 0.9011943539630836,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 248,
+        "negative_count": 921
+      }
+    },
+    {
+      "fold_idx": 3,
+      "high_risk_recall_mean": 0.6638,
+      "high_risk_specificity_mean": 0.9386,
+      "macro_f1": 0.527,
+      "temperature": 0.7859618125505697,
+      "high_risk_thresholds": {
+        "mel": 0.18,
+        "bcc": 0.28,
+        "akiec": 0.37
+      },
+      "global_confidence_threshold": 0.2747,
+      "high_risk_policy": {
+        "threshold": 0.6242151502519846,
+        "sensitivity": 0.6616915422885572,
+        "specificity": 0.9005347593582887,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 201,
+        "negative_count": 935
+      }
+    },
+    {
+      "fold_idx": 4,
+      "high_risk_recall_mean": 0.6969,
+      "high_risk_specificity_mean": 0.9288,
+      "macro_f1": 0.5194,
+      "temperature": 0.8279637320912616,
+      "high_risk_thresholds": {
+        "mel": 0.28,
+        "bcc": 0.23,
+        "akiec": 0.35
+      },
+      "global_confidence_threshold": 0.295,
+      "high_risk_policy": {
+        "threshold": 0.7241301545873284,
+        "sensitivity": 0.5829145728643216,
+        "specificity": 0.9,
+        "min_specificity": 0.9,
+        "specificity_feasible": true,
+        "positive_count": 199,
+        "negative_count": 930
+      }
+    }
+  ]
+}

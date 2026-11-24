@@ -18,9 +18,11 @@ data/sanitized_images/*
 !data/sanitized_images/.gitkeep
 data/skin_classifier.db
 
-# Training artifacts (checkpoints excluded to save repository size; deployment bundle, reports, model card, and logs tracked)
+# Training artifacts (checkpoints and >100MB bundles excluded; reports, model card, and logs tracked)
 artifacts/**/checkpoints/*
-!artifacts/**/bundles/model_bundle.pth
+artifacts/convnext/bundles/*
+!artifacts/bundles/model_bundle.pth
+!artifacts/lora/bundles/model_bundle.pth
 !artifacts/**/.gitkeep
 
 # Extracted docs / OS

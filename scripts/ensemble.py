@@ -180,8 +180,11 @@ def run_ensemble(config_path: str = "configs/config_ensemble.yaml") -> Dict[str,
     # Normalize probabilities to sum to 1.0
     row_sums = probs.sum(axis=1, keepdims=True)
     probs = probs / np.maximum(row_sums, 1e-8)
+    ens_df["temperature"] = 1.0
     for c_idx, c in enumerate(class_order):
-        ens_df[f"prob_{c}"] = probs[:, c_idx]
+        p_c = probs[:, c_idx]
+        ens_df[f"prob_{c}"] = p_c
+        ens_df[f"logits_{c}"] = np.log(np.maximum(p_c, 1e-12))
 
     pred_indices = np.argmax(probs, axis=1)
     ens_df["predicted_class"] = [class_order[idx] for idx in pred_indices]
