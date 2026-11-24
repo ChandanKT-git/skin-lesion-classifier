@@ -13,10 +13,10 @@ from skin_lesion.model.bundle import load_bundle
 def main(argv: Optional[Sequence[str]] = None) -> Path:
     parser = argparse.ArgumentParser(description="Generate the Markdown model card.")
     parser.add_argument("--config", default="configs/config.yaml")
-    parser.add_argument("--evaluation", default="artifacts/reports/oof_evaluation.json")
-    parser.add_argument("--cv-summary", default="artifacts/reports/cv_summary.json")
-    parser.add_argument("--bundle", default="artifacts/bundles/model_bundle.pth")
-    parser.add_argument("--output", default="artifacts/model_cards/model_card.md")
+    parser.add_argument("--evaluation", default="artifacts/baseline/reports/oof_evaluation.json")
+    parser.add_argument("--cv-summary", default="artifacts/baseline/reports/cv_summary.json")
+    parser.add_argument("--bundle", default="artifacts/baseline/bundles/model_bundle.pth")
+    parser.add_argument("--output", default="artifacts/baseline/model_cards/model_card.md")
     args = parser.parse_args(argv)
 
     cfg_manager = ConfigManager(args.config)

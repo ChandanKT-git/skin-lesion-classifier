@@ -137,7 +137,12 @@ def render() -> None:
 
     if live_card:
         documentation = live_card
-        source_signature = artifact_signature(ROOT / "artifacts" / "model_cards" / "model_card.md")
+        card_path = (
+            ROOT / "artifacts" / "baseline" / "model_cards" / "model_card.md"
+            if (ROOT / "artifacts" / "baseline" / "model_cards" / "model_card.md").is_file()
+            else ROOT / "artifacts" / "model_cards" / "model_card.md"
+        )
+        source_signature = artifact_signature(card_path)
         if saved_card and _card_body_for_comparison(saved_card) == _card_body_for_comparison(live_card):
             documentation = saved_card
             source_text = "Saved model card matches the current report, config, and deployed bundle."

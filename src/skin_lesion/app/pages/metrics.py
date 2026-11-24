@@ -182,9 +182,13 @@ def render(history_manager=None) -> None:
     section("GLOBAL MODEL EVALUATION", "Pooled out-of-fold results from the evaluation artifact")
     report = load_evaluation_report()
     summary = load_cv_summary()
-    report_path = ROOT / "artifacts" / "reports" / "oof_evaluation.json"
+    report_path = (
+        ROOT / "artifacts" / "baseline" / "reports" / "oof_evaluation.json"
+        if (ROOT / "artifacts" / "baseline" / "reports" / "oof_evaluation.json").is_file()
+        else ROOT / "artifacts" / "reports" / "oof_evaluation.json"
+    )
     if report is None:
-        st.info("The pooled evaluation report is missing or invalid (`artifacts/reports/oof_evaluation.json`). Generate it with `python scripts/evaluate.py` after producing OOF predictions.")
+        st.info("The pooled evaluation report is missing or invalid (`artifacts/baseline/reports/oof_evaluation.json`). Generate it with `python scripts/evaluate.py` after producing OOF predictions.")
         return
 
     sample_count = report.get("sample_count")

@@ -30,7 +30,7 @@ def history(paths):
     mgr = build_history_manager(paths)
     mgr.register_model_bundle(
         SimpleNamespace(model_version="0.1.0", backbone_name="dinov2_vits14", config_hash="h", temperature=1.2),
-        "artifacts/bundles/model_bundle.pth",
+        "artifacts/baseline/bundles/model_bundle.pth",
     )
     yield mgr
     mgr.repository.db.close()

@@ -11,10 +11,13 @@ from skin_lesion.app.services import ROOT
 
 
 def _current_report():
-    path = ROOT / "artifacts" / "reports" / "oof_evaluation.json"
-    if not path.is_file():
-        pytest.skip("Repository OOF evaluation artifact is not present.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    for rel_path in [
+        ROOT / "artifacts" / "baseline" / "reports" / "oof_evaluation.json",
+        ROOT / "artifacts" / "reports" / "oof_evaluation.json",
+    ]:
+        if rel_path.is_file():
+            return json.loads(rel_path.read_text(encoding="utf-8"))
+    pytest.skip("Repository OOF evaluation artifact is not present.")
 
 
 def test_confusion_matrix_matches_oof_report_and_has_all_classes():

@@ -157,7 +157,7 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 #### Step 4.2 — 5-Fold Cross-Validation Pipeline & Checkpoint Export
 - `scripts/train.py`:
   - Complete 5-fold CV runner with leakage-safe inner-validation threshold policies.
-  - Exports top-performing validation bundle to `artifacts/bundles/model_bundle.pth` and fold checkpoints to `artifacts/checkpoints/`.
+  - Exports top-performing validation bundle to `artifacts/baseline/bundles/model_bundle.pth` and fold checkpoints to `artifacts/baseline/checkpoints/`.
 
 #### Step 4.3 — Out-of-Fold (OOF) Prediction Artifact Serialization
 - `src/skin_lesion/training/oof_recorder.py`:

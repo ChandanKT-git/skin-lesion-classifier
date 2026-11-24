@@ -31,7 +31,7 @@ flowchart TD
 | **Trainable Parameters** | 2,695 (0.01%) | 51,847 (0.23%) | 22.95 M (Stage 3 + Head) | Two-stage trained |
 | **Validation Scope** | Grouped 5-Fold (Lesion ID) | Grouped 5-Fold (Lesion ID) | Grouped 5-Fold (Lesion ID) | Out-of-Fold Fusion |
 | **OOF Evaluation Samples** | 10,015 (100%) | 10,015 (100%) | 10,015 (100%) | 10,015 (100%) |
-| **Deployment Bundle** | [model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/bundles/model_bundle.pth) | [model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/lora/bundles/model_bundle.pth) | [model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/bundles/model_bundle.pth) | Multi-bundle soft voter |
+| **Deployment Bundle** | [model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/baseline/bundles/model_bundle.pth) | [model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/lora/bundles/model_bundle.pth) | [model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/bundles/model_bundle.pth) | Multi-bundle soft voter |
 
 ---
 
@@ -129,11 +129,11 @@ Comprehensive visual telemetry has been generated and saved:
   - ConvNeXt: [configs/config_convnext.yaml](file:///home/chanduu/code/Projects/skin-lesion-classifier/configs/config_convnext.yaml)
   - Ensemble: [configs/config_ensemble.yaml](file:///home/chanduu/code/Projects/skin-lesion-classifier/configs/config_ensemble.yaml)
 - **Deployment Bundles**:
-  - Baseline DINOv2: [artifacts/bundles/model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/bundles/model_bundle.pth) (84.1 MB)
+  - Baseline DINOv2: [artifacts/baseline/bundles/model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/baseline/bundles/model_bundle.pth) (84.1 MB)
   - DINOv2 + LoRA: [artifacts/lora/bundles/model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/lora/bundles/model_bundle.pth) (84.3 MB)
   - ConvNeXt-Tiny: [artifacts/convnext/bundles/model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/bundles/model_bundle.pth) (106.2 MB, local only due to GitHub 100MB file limit)
 - **Evaluation Reports**:
-  - Baseline OOF: [artifacts/reports/oof_evaluation.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/reports/oof_evaluation.json)
+  - Baseline OOF: [artifacts/baseline/reports/oof_evaluation.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/baseline/reports/oof_evaluation.json)
   - LoRA OOF: [artifacts/lora/reports/oof_evaluation.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/lora/reports/oof_evaluation.json)
   - ConvNeXt OOF: [artifacts/convnext/reports/oof_evaluation.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/reports/oof_evaluation.json)
   - Ensemble OOF: [artifacts/ensemble/reports/oof_evaluation.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/ensemble/reports/oof_evaluation.json)

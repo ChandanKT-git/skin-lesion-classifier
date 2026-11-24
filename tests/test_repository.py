@@ -20,7 +20,7 @@ def repo(tmp_path):
         "model_version": "0.1.0",
         "backbone_id": "dinov2_vits14",
         "config_hash": "abc",
-        "bundle_path": "artifacts/bundles/model_bundle.pth",
+        "bundle_path": "artifacts/baseline/bundles/model_bundle.pth",
         "temperature": 1.3,
     })
     yield r

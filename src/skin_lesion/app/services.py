@@ -34,13 +34,21 @@ def get_history_manager():
 
 
 def find_bundle() -> Path | None:
-    configured = ROOT / "artifacts" / "bundles" / "deployed_model.pt"
-    if configured.is_file():
-        return configured
-    candidates = sorted((ROOT / "artifacts" / "bundles").glob("*.pt")) + sorted(
-        (ROOT / "artifacts" / "bundles").glob("*.pth")
-    )
-    return candidates[0] if candidates else None
+    search_dirs = [
+        ROOT / "artifacts" / "baseline" / "bundles",
+        ROOT / "artifacts" / "bundles",
+        ROOT / "artifacts" / "lora" / "bundles",
+        ROOT / "artifacts" / "convnext" / "bundles",
+    ]
+    for d in search_dirs:
+        configured = d / "deployed_model.pt"
+        if configured.is_file():
+            return configured
+        if d.is_dir():
+            candidates = sorted(d.glob("*.pt")) + sorted(d.glob("*.pth"))
+            if candidates:
+                return candidates[0]
+    return None
 
 
 @st.cache_resource(show_spinner=False)
@@ -108,11 +116,25 @@ def load_json_artifact(path: Path) -> dict[str, Any] | None:
 
 
 def load_evaluation_report() -> dict[str, Any] | None:
-    return load_json_artifact(ROOT / "artifacts" / "reports" / "oof_evaluation.json")
+    for candidate in [
+        ROOT / "artifacts" / "baseline" / "reports" / "oof_evaluation.json",
+        ROOT / "artifacts" / "reports" / "oof_evaluation.json",
+    ]:
+        result = load_json_artifact(candidate)
+        if result is not None:
+            return result
+    return None
 
 
 def load_cv_summary() -> dict[str, Any] | None:
-    return load_json_artifact(ROOT / "artifacts" / "reports" / "cv_summary.json")
+    for candidate in [
+        ROOT / "artifacts" / "baseline" / "reports" / "cv_summary.json",
+        ROOT / "artifacts" / "reports" / "cv_summary.json",
+    ]:
+        result = load_json_artifact(candidate)
+        if result is not None:
+            return result
+    return None
 
 
 @st.cache_data(show_spinner=False)
@@ -124,6 +146,13 @@ def _read_text_artifact(path: str, mtime_ns: int, size: int) -> str | None:
 
 
 def load_model_card() -> str | None:
-    path = ROOT / "artifacts" / "model_cards" / "model_card.md"
-    signature = artifact_signature(path)
-    return _read_text_artifact(*signature) if signature else None
+    for candidate in [
+        ROOT / "artifacts" / "baseline" / "model_cards" / "model_card.md",
+        ROOT / "artifacts" / "model_cards" / "model_card.md",
+    ]:
+        signature = artifact_signature(candidate)
+        if signature:
+            text = _read_text_artifact(*signature)
+            if text:
+                return text
+    return None

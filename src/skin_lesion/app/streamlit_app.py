@@ -79,7 +79,7 @@ def main() -> None:
         except Exception as exc:
             st.error(f"The configured model bundle could not be loaded: {exc}")
     elif page == "Upload & Triage" and not bundle_path:
-        st.info("No trained model bundle was found in `artifacts/bundles/`. Train/export a deployment bundle to enable image inference. Evaluation, documentation, and saved case history remain available.")
+        st.info("No trained model bundle was found in `artifacts/baseline/bundles/`. Train/export a deployment bundle to enable image inference. Evaluation, documentation, and saved case history remain available.")
 
     if page == "Upload & Triage":
         upload.render(service, history_manager)

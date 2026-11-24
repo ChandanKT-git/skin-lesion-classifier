@@ -150,10 +150,12 @@ def run_training_pipeline(
     seed = int(config["system"]["seed"])
     seed_everything(seed)
 
-    # Use output_dir from config if caller left default 'artifacts' and config specified an explicit output_dir
+    # Use output_dir from config if caller left default None/'artifacts' and config specified an explicit output_dir
     training_cfg = config.get("training", {})
-    if output_dir == "artifacts" and "output_dir" in training_cfg:
+    if (output_dir is None or output_dir == "artifacts") and "output_dir" in training_cfg:
         out_dir = Path(training_cfg["output_dir"])
+    elif output_dir is None:
+        out_dir = Path("artifacts/baseline")
     else:
         out_dir = Path(output_dir)
 
@@ -586,7 +588,7 @@ def main() -> None:
     parser.add_argument("--fold", type=int, default=None, help="Specific fold index to run (0-4)")
     parser.add_argument("--epochs", type=int, default=None, help="Override training epochs")
     parser.add_argument("--device", type=str, default=None, help="Device ('cuda' or 'cpu')")
-    parser.add_argument("--output-dir", type=str, default="artifacts", help="Root directory for artifacts")
+    parser.add_argument("--output-dir", type=str, default=None, help="Root directory for artifacts (defaults to config output_dir or 'artifacts/baseline')")
     parser.add_argument("--ablation", action="store_true", help="Run 3-way imbalance ablation on Fold 0")
     parser.add_argument("--resume", action="store_true", help="Resume CV by loading existing fold checkpoints from output-dir")
 

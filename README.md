@@ -12,7 +12,7 @@ From the repository root, install the dependencies from `requirements.txt` and r
 python scripts/run_app.py
 ```
 
-The dashboard loads the deployment bundle from `artifacts/bundles/`, reads evaluation artifacts from `artifacts/reports/`, and uses `configs/config.yaml` for quality-gate and persistence settings. If the bundle or optional reports are missing, the affected workflows show an explanatory state.
+The dashboard loads the deployment bundle from `artifacts/baseline/bundles/`, reads evaluation artifacts from `artifacts/baseline/reports/`, and uses `configs/config.yaml` for quality-gate and persistence settings. If the bundle or optional reports are missing, the affected workflows show an explanatory state.
 
 ## Where to put HAM10000
 
@@ -58,7 +58,7 @@ artifacts/                       checkpoints, bundles, reports, model cards
 tests/                           SDD unit / integrity tests
 ```
 
-HAM10000 is used only by the **offline training pipeline** (`scripts/train.py`). The Streamlit app loads a **trained model bundle** from `artifacts/bundles/` and does not read the HAM10000 folders at inference time.
+HAM10000 is used only by the **offline training pipeline** (`scripts/train.py`). The Streamlit app loads a **trained model bundle** from `artifacts/baseline/bundles/` (or other model bundles under `artifacts/`) and does not read the HAM10000 folders at inference time.
 
 ## License note
 

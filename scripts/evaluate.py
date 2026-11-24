@@ -17,8 +17,8 @@ from skin_lesion.training.oof_recorder import OOFRecorder
 def main(argv: Optional[Sequence[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Evaluate validated out-of-fold predictions.")
     parser.add_argument("--config", default="configs/config.yaml")
-    parser.add_argument("--oof", default="artifacts/reports/oof_predictions.parquet")
-    parser.add_argument("--output", default="artifacts/reports/oof_evaluation.json")
+    parser.add_argument("--oof", default="artifacts/baseline/reports/oof_predictions.parquet")
+    parser.add_argument("--output", default="artifacts/baseline/reports/oof_evaluation.json")
     args = parser.parse_args(argv)
 
     config_manager = ConfigManager(args.config)

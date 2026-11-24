@@ -16,11 +16,12 @@ data/HAM10000/HAM10000_metadata.csv
 # Runtime persistence (opt-in history)
 data/sanitized_images/*
 !data/sanitized_images/.gitkeep
-data/skin_classifier.db
+data/skin_classifier.db*
 
 # Training artifacts (checkpoints and >100MB bundles excluded; reports, model card, and logs tracked)
 artifacts/**/checkpoints/*
 artifacts/convnext/bundles/*
+!artifacts/baseline/bundles/model_bundle.pth
 !artifacts/bundles/model_bundle.pth
 !artifacts/lora/bundles/model_bundle.pth
 !artifacts/**/.gitkeep

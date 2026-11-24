@@ -45,6 +45,7 @@ training:
   batch_size: 32
   epochs: 40
   early_stopping_patience: 8
+  output_dir: "artifacts/baseline"
 
 checkpoint:
   selection_criterion: "max_high_risk_recall"
