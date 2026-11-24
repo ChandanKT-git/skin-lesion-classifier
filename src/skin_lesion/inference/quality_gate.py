@@ -1,10 +1,45 @@
 import io
 import math
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import cv2
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+
+class QualityGateResult(tuple):
+    """Result tuple supporting both 4-tuple unpacking and named attributes."""
+
+    def __new__(
+        cls,
+        passed: bool,
+        failure_reason: Optional[str] = None,
+        sanitized_image: Optional[Image.Image] = None,
+        blur_score: float = 0.0,
+        detected_format: Optional[str] = None,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+    ):
+        return super().__new__(cls, (passed, failure_reason, sanitized_image, blur_score))
+
+    def __init__(
+        self,
+        passed: bool,
+        failure_reason: Optional[str] = None,
+        sanitized_image: Optional[Image.Image] = None,
+        blur_score: float = 0.0,
+        detected_format: Optional[str] = None,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+    ):
+        self.passed = passed
+        self.failure_reason = failure_reason
+        self.reason = failure_reason
+        self.sanitized_image = sanitized_image
+        self.blur_score = blur_score
+        self.detected_format = detected_format
+        self.width = width
+        self.height = height
 
 
 class QualityGate:
@@ -21,22 +56,57 @@ class QualityGate:
         blur_warning_threshold: Optional[float] = None,
         min_width: int = 224,
         min_height: int = 224,
+        max_width: int = 8192,
+        max_height: int = 8192,
+        max_pixels: int = 12_000_000,
+        max_upload_bytes: int = 20_000_000,
         supported_formats: Optional[List[str]] = None,
     ):
+        if isinstance(blur_threshold, bool) or not isinstance(blur_threshold, (int, float)):
+            raise ValueError("blur_threshold must be a numeric value")
         self.blur_threshold = float(blur_threshold)
         if not math.isfinite(self.blur_threshold) or self.blur_threshold < 0:
             raise ValueError("blur_threshold must be finite and non-negative")
         if blur_warning_threshold is None:
             blur_warning_threshold = max(35.0, self.blur_threshold)
+        if isinstance(blur_warning_threshold, bool) or not isinstance(blur_warning_threshold, (int, float)):
+            raise ValueError("blur_warning_threshold must be a numeric value")
         self.blur_warning_threshold = float(blur_warning_threshold)
         if (not math.isfinite(self.blur_warning_threshold)
                 or self.blur_warning_threshold < self.blur_threshold):
             raise ValueError("blur_warning_threshold must be finite and at least blur_threshold")
-        self.min_width = int(min_width)
-        self.min_height = int(min_height)
+
+        self.min_width = self._validate_pos_int(min_width, "min_width")
+        self.min_height = self._validate_pos_int(min_height, "min_height")
+        self.max_width = self._validate_pos_int(max_width, "max_width")
+        self.max_height = self._validate_pos_int(max_height, "max_height")
+        self.max_pixels = self._validate_pos_int(max_pixels, "max_pixels")
+        self.max_upload_bytes = self._validate_pos_int(max_upload_bytes, "max_upload_bytes")
+
         self.supported_formats = [
             fmt.upper() for fmt in (supported_formats or ["JPEG", "PNG"])
         ]
+
+    @staticmethod
+    def _validate_pos_int(val: Any, name: str) -> int:
+        if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+            raise ValueError(f"{name} must be a positive integer, got {val!r}")
+        return val
+
+    @classmethod
+    def from_config(cls, cfg: dict) -> "QualityGate":
+        min_res = cfg.get("min_resolution", [224, 224])
+        return cls(
+            blur_threshold=cfg.get("blur_threshold", 20.0),
+            blur_warning_threshold=cfg.get("blur_warning_threshold"),
+            min_width=min_res[0] if isinstance(min_res, (list, tuple)) else cfg.get("min_width", 224),
+            min_height=min_res[1] if isinstance(min_res, (list, tuple)) else cfg.get("min_height", 224),
+            max_width=cfg.get("max_width", 8192),
+            max_height=cfg.get("max_height", 8192),
+            max_pixels=cfg.get("max_pixels", 12_000_000),
+            max_upload_bytes=cfg.get("max_upload_bytes", 20_000_000),
+            supported_formats=cfg.get("supported_formats", ["JPEG", "PNG"]),
+        )
 
     def _matches_magic_bytes(self, image_bytes: bytes) -> bool:
         """Checks if the byte stream matches any supported format magic signatures."""
@@ -70,20 +140,20 @@ class QualityGate:
 
     def validate(
         self, image_bytes: bytes
-    ) -> Tuple[bool, Optional[str], Optional[Image.Image], float]:
-        """Runs magic byte check, decodability, dimension, format, blur checks, and strips EXIF.
-
-        Returns:
-            Tuple of:
-              - passed: bool
-              - failure_reason: Optional[str] (None if passed)
-              - sanitized_image: Optional[Image.Image] (None if unreadable/corrupt)
-              - blur_score: float (0.0 if not computed)
-        """
+    ) -> QualityGateResult:
+        """Runs magic byte check, decodability, dimension, format, blur checks, and strips EXIF."""
         if not image_bytes or len(image_bytes) < 8:
-            return (
+            return QualityGateResult(
                 False,
                 "Image payload is empty or too small to be a valid image file.",
+                None,
+                0.0,
+            )
+
+        if len(image_bytes) > self.max_upload_bytes:
+            return QualityGateResult(
+                False,
+                f"Upload size {len(image_bytes)} bytes exceeds maximum {self.max_upload_bytes} bytes.",
                 None,
                 0.0,
             )
@@ -91,7 +161,7 @@ class QualityGate:
         # 1. Format check via magic bytes
         if not self._matches_magic_bytes(image_bytes):
             supported_str = ", ".join(self.supported_formats)
-            return (
+            return QualityGateResult(
                 False,
                 f"Unsupported file signature. Uploaded file does not match supported formats: {supported_str}.",
                 None,
@@ -104,7 +174,7 @@ class QualityGate:
                 img.load()
                 detected_format = img.format.upper() if img.format else "UNKNOWN"
                 if detected_format not in self.supported_formats:
-                    return (
+                    return QualityGateResult(
                         False,
                         f"Decoded format '{detected_format}' is not among supported formats: {', '.join(self.supported_formats)}.",
                         None,
@@ -114,18 +184,38 @@ class QualityGate:
                 # Apply EXIF orientation before dimensions and sharpness are assessed.
                 sanitized_image = self.strip_exif(img)
 
-                # 3. Minimum dimension check uses the displayed orientation.
+                # 3. Minimum / maximum dimension check uses the displayed orientation.
                 width, height = sanitized_image.size
                 if width < self.min_width or height < self.min_height:
-                    return (
+                    return QualityGateResult(
                         False,
                         f"Image resolution ({width}x{height}) is below minimum requirement ({self.min_width}x{self.min_height}).",
                         None,
                         0.0,
+                        detected_format=detected_format,
+                        width=width,
+                        height=height,
+                    )
+                if width > self.max_width or height > self.max_height or (width * height) > self.max_pixels:
+                    return QualityGateResult(
+                        False,
+                        f"Image dimensions ({width}x{height}, {width * height} pixels) exceed limits ({self.max_width}x{self.max_height}, {self.max_pixels} pixels).",
+                        None,
+                        0.0,
+                        detected_format=detected_format,
+                        width=width,
+                        height=height,
                     )
 
+        except Image.DecompressionBombError as exc:
+            return QualityGateResult(
+                False,
+                f"Decompression bomb error: {exc}",
+                None,
+                0.0,
+            )
         except (UnidentifiedImageError, OSError, ValueError) as exc:
-            return (
+            return QualityGateResult(
                 False,
                 f"Corrupt or unreadable image bytes: {exc}",
                 None,
@@ -136,11 +226,22 @@ class QualityGate:
         img_array = np.array(sanitized_image)
         blur_score = self.compute_blur_score(img_array)
         if blur_score < self.blur_threshold:
-            return (
+            return QualityGateResult(
                 False,
                 f"Image is excessively blurry (severe-blur rejection; sharpness score {blur_score:.1f} < minimum {self.blur_threshold:.1f}).",
                 sanitized_image,
                 blur_score,
+                detected_format=detected_format,
+                width=width,
+                height=height,
             )
 
-        return True, None, sanitized_image, blur_score
+        return QualityGateResult(
+            True,
+            None,
+            sanitized_image,
+            blur_score,
+            detected_format=detected_format,
+            width=width,
+            height=height,
+        )

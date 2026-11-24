@@ -32,10 +32,43 @@ from skin_lesion.training.trainer import (
     create_oversampling_sampler,
     log_class_distribution,
 )
-from skin_lesion.utils.reproducibility import seed_everything
+from skin_lesion.utils.reproducibility import seed_everything, seed_worker, get_generator
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("train_pipeline")
+
+
+def _build_data_loader(
+    dataset,
+    batch_size: int = 32,
+    shuffle: bool = False,
+    sampler=None,
+    num_workers: int = 0,
+    pin_memory: bool = False,
+    seed: Optional[int] = None,
+    drop_last: bool = False,
+) -> DataLoader:
+    generator = None
+    worker_init = None
+    if seed is not None:
+        generator = torch.Generator()
+        generator.manual_seed(seed)
+    if num_workers > 0:
+        worker_init = seed_worker
+    if sampler is not None:
+        shuffle = False
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        sampler=sampler,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+        generator=generator,
+        worker_init_fn=worker_init,
+        drop_last=drop_last,
+    )
+
 
 
 def evaluate_test_fold(

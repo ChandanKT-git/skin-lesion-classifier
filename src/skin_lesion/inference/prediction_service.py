@@ -29,9 +29,15 @@ class PredictionService:
         model_bundle: ModelBundle,
         quality_gate: Optional[QualityGate] = None,
         device: Optional[Union[str, torch.device]] = None,
+        quality_gate_config: Optional[dict] = None,
     ):
         self.model_bundle = model_bundle
-        self.quality_gate = quality_gate or QualityGate()
+        if quality_gate is not None:
+            self.quality_gate = quality_gate
+        elif quality_gate_config is not None:
+            self.quality_gate = QualityGate.from_config(quality_gate_config)
+        else:
+            self.quality_gate = QualityGate()
 
         if device is None:
             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
