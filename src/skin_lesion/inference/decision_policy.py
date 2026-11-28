@@ -1,8 +1,12 @@
 import math
-from typing import Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 import numpy as np
-import torch
+
+try:
+    import torch
+except ImportError:  # pragma: no cover - optional for pure dict/array evaluation
+    torch = None  # type: ignore[assignment]
 
 from skin_lesion.dataclasses import PredictionResult
 from skin_lesion.exceptions import InferenceError
@@ -36,10 +40,10 @@ class DecisionPolicy:
 
         if isinstance(probs, dict):
             probs_dict = {str(k): float(v) for k, v in probs.items()}
-        elif isinstance(probs, (list, tuple, np.ndarray, torch.Tensor)):
+        elif isinstance(probs, (list, tuple, np.ndarray)) or (torch is not None and isinstance(probs, torch.Tensor)):
             if class_order is None:
                 raise ValueError("class_order must be provided when probs is a sequence or array.")
-            if isinstance(probs, torch.Tensor):
+            if torch is not None and isinstance(probs, torch.Tensor):
                 raw_values = probs.detach().cpu().numpy().flatten().tolist()
             elif isinstance(probs, np.ndarray):
                 raw_values = probs.flatten().tolist()
@@ -100,3 +104,62 @@ class DecisionPolicy:
             quality_gate_passed=quality_gate_passed,
             blur_score=blur_score,
         )
+
+    def explain(
+        self,
+        probs: Union[Dict[str, float], Sequence[float], np.ndarray],
+        global_thresh: float,
+        risk_thresh: Dict[str, float],
+        class_order: Optional[Sequence[str]] = None,
+    ) -> Dict[str, Any]:
+        """Produces a deterministic rule-by-rule trace matching ``apply_decision_logic()``."""
+        decision = self.apply_decision_logic(
+            probs=probs,
+            global_thresh=global_thresh,
+            risk_thresh=risk_thresh,
+            class_order=class_order,
+        )
+        rules: List[Dict[str, Any]] = [
+            {
+                "rule": "global_confidence_gate",
+                "target": decision.predicted_class,
+                "probability": float(decision.confidence),
+                "operator": "<",
+                "threshold": float(global_thresh),
+                "triggered": bool(decision.is_inconclusive),
+                "effect": "Flagged INCONCLUSIVE (human clinician review required)"
+                if decision.is_inconclusive
+                else "Passed confidence floor",
+            }
+        ]
+
+        checked_classes: List[str] = [c for c in self.CANONICAL_RISK_ORDER if c in risk_thresh]
+        for c in risk_thresh:
+            if c not in checked_classes:
+                checked_classes.append(c)
+
+        for cls_name in checked_classes:
+            tau = float(risk_thresh[cls_name])
+            p_val = float(decision.class_probabilities.get(cls_name, 0.0))
+            triggered = bool(p_val >= tau)
+            rules.append({
+                "rule": f"high_risk_threshold:{cls_name}",
+                "target": cls_name,
+                "probability": p_val,
+                "operator": ">=",
+                "threshold": tau,
+                "triggered": triggered,
+                "effect": f"Escalated high-risk signal ({cls_name})"
+                if triggered
+                else "Below class-specific high-risk threshold",
+            })
+
+        return {
+            "predicted_class": decision.predicted_class,
+            "confidence": decision.confidence,
+            "global_threshold": float(global_thresh),
+            "is_inconclusive": decision.is_inconclusive,
+            "risk_flags": list(decision.risk_flags),
+            "ranked_probabilities": dict(decision.class_probabilities),
+            "rules": rules,
+        }

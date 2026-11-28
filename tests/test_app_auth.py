@@ -129,3 +129,59 @@ def test_persona_page_registry_tailors_labels_by_role():
 
     assert "Doctor" in ROLE_DISPLAY_LABELS["doctor"]
     assert "ML Reviewer" in ROLE_DISPLAY_LABELS["ml_reviewer"]
+
+
+def test_decision_policy_explain_parity_with_apply_decision_logic():
+    import numpy as np
+    from skin_lesion.inference.decision_policy import DecisionPolicy
+
+    policy = DecisionPolicy()
+    classes = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
+    global_thresh = 0.40
+    risk_thresh = {"mel": 0.18, "bcc": 0.22, "akiec": 0.25}
+
+    rng = np.random.default_rng(42)
+    for _ in range(25):
+        raw = rng.dirichlet(np.ones(len(classes)))
+        probs = {classes[i]: float(raw[i]) for i in range(len(classes))}
+        res = policy.apply_decision_logic(probs, global_thresh, risk_thresh)
+        trace = policy.explain(probs, global_thresh, risk_thresh)
+
+        assert trace["predicted_class"] == res.predicted_class
+        assert trace["confidence"] == pytest.approx(res.confidence)
+        assert trace["is_inconclusive"] == res.is_inconclusive
+        assert trace["risk_flags"] == res.risk_flags
+        # First rule is global confidence gate
+        assert trace["rules"][0]["triggered"] == res.is_inconclusive
+        # Subsequent rules correspond to high-risk thresholds
+        triggered_risk = [
+            r["target"] for r in trace["rules"][1:] if r["triggered"]
+        ]
+        assert triggered_risk == res.risk_flags
+
+
+def test_plain_language_takeaway_templates():
+    from skin_lesion.app.components import plain_language_takeaway
+
+    # 1. Confident benign without high-risk flags
+    t1 = plain_language_takeaway({
+        "predicted_class": "nv",
+        "confidence": 0.87,
+        "inconclusive": False,
+        "risk_flags": [],
+    })
+    assert "Melanocytic nevus (nv)" in t1
+    assert "87.0%" in t1
+    assert "No independent high-risk threshold" in t1
+    assert "not a certified diagnostic device" in t1.lower()
+
+    # 2. Inconclusive with high-risk melanoma escalation
+    t2 = plain_language_takeaway({
+        "predicted_class": "nv",
+        "confidence": 0.31,
+        "inconclusive": True,
+        "risk_flags": ["mel"],
+    })
+    assert "INCONCLUSIVE" in t2
+    assert "Melanoma" in t2
+    assert "not a certified diagnostic device" in t2.lower()

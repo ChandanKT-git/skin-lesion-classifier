@@ -2,7 +2,10 @@ import io
 import math
 from typing import Any, List, Optional, Tuple
 
-import cv2
+try:
+    import cv2
+except ImportError:  # pragma: no cover - fallback when opencv is not installed
+    cv2 = None  # type: ignore[assignment]
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -131,12 +134,29 @@ class QualityGate:
         Scores below blur_threshold are rejected; scores below
         blur_warning_threshold pass with a focus advisory in the UI.
         """
-        if len(image_array.shape) == 3:
-            gray = cv2.cvtColor(image_array, cv2.COLOR_RGB2GRAY)
+        if cv2 is not None:
+            if len(image_array.shape) == 3:
+                gray = cv2.cvtColor(image_array, cv2.COLOR_RGB2GRAY)
+            else:
+                gray = image_array
+            laplacian = cv2.Laplacian(gray, cv2.CV_64F)
+            return float(laplacian.var())
+
+        # Pure numpy 3x3 Laplacian fallback when OpenCV is unavailable
+        arr = image_array.astype(np.float64)
+        if arr.ndim == 3:
+            gray = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
         else:
-            gray = image_array
-        laplacian = cv2.Laplacian(gray, cv2.CV_64F)
-        return float(laplacian.var())
+            gray = arr
+        padded = np.pad(gray, 1, mode="edge")
+        lap = (
+            padded[:-2, 1:-1]
+            + padded[2:, 1:-1]
+            + padded[1:-1, :-2]
+            + padded[1:-1, 2:]
+            - 4.0 * gray
+        )
+        return float(lap.var())
 
     def validate(
         self, image_bytes: bytes

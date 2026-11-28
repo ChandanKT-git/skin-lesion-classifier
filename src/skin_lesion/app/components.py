@@ -52,6 +52,54 @@ RISK_LABELS = {
     "akiec": "Actinic keratoses / intraepithelial carcinoma",
 }
 
+CLASS_CLINICAL_LABELS = {
+    "akiec": "Actinic keratoses / intraepithelial carcinoma (akiec)",
+    "bcc": "Basal cell carcinoma (bcc)",
+    "bkl": "Benign keratosis-like lesion (bkl)",
+    "df": "Dermatofibroma (df)",
+    "mel": "Melanoma (mel)",
+    "nv": "Melanocytic nevus (nv)",
+    "vasc": "Vascular lesion (vasc)",
+}
+
+
+def plain_language_takeaway(view: dict) -> str:
+    """Deterministic clinical triage takeaway template ending with the non-diagnostic disclaimer."""
+    predicted = str(view.get("predicted_class") or "")
+    label = CLASS_CLINICAL_LABELS.get(predicted, predicted.upper())
+    confidence = float(view.get("confidence") or 0.0)
+    inconclusive = bool(view.get("inconclusive"))
+    risk_flags = list(view.get("risk_flags") or [])
+
+    parts = []
+    if inconclusive:
+        parts.append(
+            f"Triage result is INCONCLUSIVE (top class {label} at {confidence:.1%} calibrated confidence "
+            "did not reach the minimum certainty cutoff). Direct clinician evaluation is required."
+        )
+    else:
+        parts.append(
+            f"Top-ranked dermoscopic category is {label} at {confidence:.1%} calibrated confidence."
+        )
+
+    if risk_flags:
+        flag_names = [RISK_LABELS.get(f, str(f).upper()) for f in risk_flags]
+        parts.append(
+            "Independent high-risk threshold crossed for: "
+            + ", ".join(flag_names)
+            + " — prioritize clinical inspection regardless of top-1 rank."
+        )
+    else:
+        parts.append(
+            "No independent high-risk threshold (melanoma, BCC, or AKIEC) was crossed, "
+            "which does not rule out malignancy."
+        )
+
+    parts.append(
+        "Research prototype output only — not a certified diagnostic device."
+    )
+    return " ".join(parts)
+
 
 def render_analysis_context(context, *, compact: bool = False, show_image: bool = True) -> None:
     """Shared single-image / saved-case presentation, without computing metrics."""
