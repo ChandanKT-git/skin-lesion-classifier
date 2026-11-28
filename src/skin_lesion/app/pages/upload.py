@@ -18,6 +18,13 @@ from skin_lesion.app.components import (
     section,
 )
 from skin_lesion.app.context import analysis_view, current_context, set_upload_context
+from skin_lesion.app.services import (
+    MODEL_TRACKS,
+    REVIEWER_TRACK_IDS,
+    get_prediction_service,
+    get_track,
+    is_track_bundle_available,
+)
 from skin_lesion.dataclasses import PredictionResult, UserRecord
 from skin_lesion.exceptions import QualityGateError
 from skin_lesion.inference.decision_policy import DecisionPolicy
@@ -145,13 +152,19 @@ def _render_reviewer_telemetry(
     )
     temperature = float(getattr(bundle, "temperature", 1.0))
     backbone_name = str(getattr(bundle, "backbone_name", "dinov2_vits14"))
+    is_ensemble = bool(getattr(bundle, "is_ensemble", False))
     use_lora = bool(getattr(bundle, "use_lora", False))
-    lora_desc = (
-        f"LoRA enabled (r={getattr(bundle, 'lora_rank', 8)}, α={getattr(bundle, 'lora_alpha', 16.0)})"
-        if use_lora
-        else "Frozen backbone + linear head"
-    )
+    if is_ensemble:
+        lora_desc = (
+            f"Late-fusion soft voting ({getattr(bundle, 'vit_weight', 0.5):.2f} ViT-LoRA + "
+            f"{getattr(bundle, 'cnn_weight', 0.5):.2f} ConvNeXt-Tiny)"
+        )
+    elif use_lora:
+        lora_desc = f"LoRA enabled (r={getattr(bundle, 'lora_rank', 8)}, α={getattr(bundle, 'lora_alpha', 16.0)})"
+    else:
+        lora_desc = "Frozen backbone + linear head"
     device_str = str(getattr(service, "device", "cpu"))
+    member_breakdown = getattr(service, "last_member_breakdown", None)
 
     st.markdown('<div class="section-heading"><span>MODEL TELEMETRY &amp; DECISION TRACE</span></div>', unsafe_allow_html=True)
     m1, m2, m3, m4 = st.columns(4)
@@ -160,6 +173,12 @@ def _render_reviewer_telemetry(
     m3.metric("Blur score (Laplacian)", f"{result.blur_score:.2f}")
     m4.metric("Temperature (T)", f"{temperature:.4f}")
 
+    ensemble_note = (
+        f"Live ViT+CNN late fusion · Top-1 agreement={'YES' if member_breakdown['top1_agreement'] else 'DISAGREE'} · "
+        f"Jensen-Shannon divergence={member_breakdown['js_divergence_bits']:.4f} bits"
+        if member_breakdown
+        else "Single-backbone track (select 'ViT + CNN Ensemble' in the sidebar for live ViT vs. CNN breakdown)"
+    )
     st.markdown(
         '<div class="telemetry-card">'
         '<div class="metric-label">BUNDLE &amp; ARCHITECTURE METADATA</div>'
@@ -169,10 +188,44 @@ def _render_reviewer_telemetry(
         f'Device: {html.escape(device_str)} · '
         f'Input resolution: {dimensions[0]}×{dimensions[1]} px (gate min {gate.min_width}×{gate.min_height} px)<br>'
         f'Config SHA-256: {html.escape(str(result.config_hash or "Unavailable"))}<br>'
-        f'Ensemble breakdown: N/A — single-backbone served bundle (see Metrics &amp; Audit for offline ViT+CNN ensemble evaluation)'
+        f'Ensemble telemetry: {html.escape(ensemble_note)}'
         f'</div></div>',
         unsafe_allow_html=True,
     )
+
+    if member_breakdown:
+        section(
+            "LIVE ViT vs. CNN ENSEMBLE BREAKDOWN",
+            "Per-architecture calibrated probabilities before 0.50 / 0.50 late-fusion soft voting",
+        )
+        ec1, ec2, ec3 = st.columns(3)
+        ec1.metric(
+            "DINOv2-LoRA (ViT branch)",
+            f"{str(member_breakdown['vit_predicted_class']).upper()} · {member_breakdown['vit_confidence']:.1%}",
+        )
+        ec2.metric(
+            "ConvNeXt-Tiny (CNN branch)",
+            f"{str(member_breakdown['cnn_predicted_class']).upper()} · {member_breakdown['cnn_confidence']:.1%}",
+        )
+        ec3.metric(
+            "Architectural agreement",
+            "Agree" if member_breakdown["top1_agreement"] else "Disagree",
+            delta=f"JS div {member_breakdown['js_divergence_bits']:.3f} bits",
+        )
+        vit_probs = member_breakdown["vit_probabilities"]
+        cnn_probs = member_breakdown["cnn_probabilities"]
+        ens_rows = []
+        for cls, fused_p in sorted(result.class_probabilities.items(), key=lambda kv: float(kv[1]), reverse=True):
+            pv = float(vit_probs.get(cls, 0.0))
+            pc = float(cnn_probs.get(cls, 0.0))
+            ens_rows.append({
+                "Class": cls,
+                "DINOv2-LoRA (ViT)": f"{pv:.2%}",
+                "ConvNeXt-Tiny (CNN)": f"{pc:.2%}",
+                "|ViT − CNN| Spread": f"{abs(pv - pc):.2%}",
+                "Fused Ensemble (0.5/0.5)": f"{float(fused_p):.2%}",
+            })
+        st.dataframe(ens_rows, hide_index=True, use_container_width=True)
 
     trace = policy.explain(
         probs=result.class_probabilities,
@@ -211,7 +264,55 @@ def _render_reviewer_telemetry(
     probability_chart(result.class_probabilities, height=220)
 
 
-def render(service, history_manager, user: Optional[UserRecord] = None) -> None:
+def _render_cross_model_comparison(payload: bytes) -> None:
+    """Runs or displays a side-by-side comparison across all 4 model tracks on the current image."""
+    with st.expander("Compare All 4 Model Tracks on This Image (Baseline vs. ConvNeXt vs. LoRA vs. Ensemble)"):
+        if st.button("Run 4-track comparison on this image", key="run_4_track_compare_btn"):
+            rows = []
+            for tid in REVIEWER_TRACK_IDS:
+                track = MODEL_TRACKS[tid]
+                if not is_track_bundle_available(tid):
+                    continue
+                try:
+                    t0 = time.perf_counter()
+                    srv = get_prediction_service(track_id=tid)
+                    res = srv.predict(payload)
+                    dt_ms = (time.perf_counter() - t0) * 1000.0
+                    rows.append({
+                        "Track": track.display_name.split("·")[0].strip(),
+                        "Version": res.model_version,
+                        "Top-1 Class": res.predicted_class.upper(),
+                        "Confidence": f"{res.confidence:.1%}",
+                        "Inconclusive": "YES" if res.is_inconclusive else "no",
+                        "High-Risk Flags": ", ".join(res.risk_flags) if res.risk_flags else "—",
+                        "p(mel)": f"{res.class_probabilities.get('mel', 0.0):.1%}",
+                        "p(bcc)": f"{res.class_probabilities.get('bcc', 0.0):.1%}",
+                        "p(akiec)": f"{res.class_probabilities.get('akiec', 0.0):.1%}",
+                        "Latency": f"{dt_ms:.1f} ms",
+                    })
+                except Exception as exc:
+                    rows.append({
+                        "Track": track.display_name.split("·")[0].strip(),
+                        "Version": track.version_tag,
+                        "Top-1 Class": f"Error: {exc}",
+                        "Confidence": "—",
+                        "Inconclusive": "—",
+                        "High-Risk Flags": "—",
+                        "p(mel)": "—",
+                        "p(bcc)": "—",
+                        "p(akiec)": "—",
+                        "Latency": "—",
+                    })
+            if rows:
+                st.dataframe(rows, hide_index=True, use_container_width=True)
+
+
+def render(
+    service,
+    history_manager,
+    user: Optional[UserRecord] = None,
+    track_id: Optional[str] = None,
+) -> None:
     if user is not None:
         require_role(user, "doctor", "ml_reviewer")
     role = user.role if user is not None else "doctor"
@@ -281,10 +382,12 @@ def render(service, history_manager, user: Optional[UserRecord] = None) -> None:
         if service is None:
             st.warning("Inference is unavailable until a trained model bundle is installed.")
             return
+        active_track = get_track(track_id)
+        cache_sig = f"{digest}:{active_track.track_id}"
         cached = st.session_state.get("derma_prediction")
-        generated = cached is None or cached.get("digest") != digest
+        generated = cached is None or cached.get("digest") != cache_sig
         if generated:
-            with st.spinner("Running quality-checked DINOv2 inference…"):
+            with st.spinner(f"Running quality-checked inference ({active_track.display_name.split('·')[0].strip()})…"):
                 started = time.perf_counter()
                 try:
                     result = service.predict(payload)
@@ -295,13 +398,16 @@ def render(service, history_manager, user: Optional[UserRecord] = None) -> None:
                     st.error(f"Prediction could not be completed: {exc}")
                     return
                 cached = {
-                    "digest": digest,
+                    "digest": cache_sig,
                     "result": result,
                     "elapsed": time.perf_counter() - started,
                     "image": sanitized,
+                    "breakdown": getattr(service, "last_member_breakdown", None),
                 }
                 st.session_state["derma_prediction"] = cached
         result, elapsed = cached["result"], cached["elapsed"]
+        if cached.get("breakdown") is not None and hasattr(service, "last_member_breakdown"):
+            service.last_member_breakdown = cached["breakdown"]
         active_context = current_context()
         if generated or active_context is None:
             set_upload_context(
@@ -321,6 +427,7 @@ def render(service, history_manager, user: Optional[UserRecord] = None) -> None:
 
         if is_reviewer and not preview_as_doctor:
             _render_reviewer_telemetry(result, elapsed, service, dimensions)
+            _render_cross_model_comparison(payload)
         else:
             _render_doctor_result(result, view)
 

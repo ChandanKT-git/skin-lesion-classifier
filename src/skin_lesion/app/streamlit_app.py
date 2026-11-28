@@ -1,4 +1,4 @@
-"""DermaAI research workspace entry point with dual-persona auth gate and role-scoped routing."""
+"""DermaAI research workspace entry point with dual-persona auth gate and multi-model track switcher."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -18,12 +18,17 @@ from skin_lesion.app.auth import (
 from skin_lesion.app.context import analysis_view, current_context
 from skin_lesion.app.pages import history, metrics, model_card, upload
 from skin_lesion.app.services import (
+    MODEL_TRACKS,
+    default_track_id_for_role,
     find_bundle,
     get_auth_config,
+    get_available_tracks,
     get_history_manager,
     get_model_bundle,
     get_prediction_service,
+    get_track,
     get_user_repository,
+    is_track_bundle_available,
 )
 from skin_lesion.dataclasses import Role
 
@@ -68,7 +73,7 @@ PAGE_REGISTRY: Dict[Role, List[PageSpec]] = {
             "triage",
             "◫",
             "Inference Lab",
-            "Inspect QualityGate blur telemetry, DecisionPolicy threshold traces, and class probabilities.",
+            "Inspect QualityGate blur telemetry, DecisionPolicy threshold traces, and ViT vs. CNN ensemble breakdown.",
         ),
         PageSpec(
             "cases",
@@ -80,7 +85,7 @@ PAGE_REGISTRY: Dict[Role, List[PageSpec]] = {
             "evidence",
             "▦",
             "Metrics & Audit",
-            "Full out-of-fold evaluation, calibration, review analytics, and authentication access log.",
+            "Full out-of-fold evaluation, 4-track architecture comparison, review analytics, and access log.",
         ),
         PageSpec(
             "model_card",
@@ -124,16 +129,16 @@ def main() -> None:
 
     flush_pending_cookie_script()
 
-    bundle_path = find_bundle()
-    try:
-        bundle = get_model_bundle(str(bundle_path)) if bundle_path else None
-    except Exception:
-        bundle = None
-    model_version = bundle.model_version if bundle else None
-
     role_pages = get_pages_for_role(user.role)
     page_by_id = {spec.page_id: spec for spec in role_pages}
     page_ids = [spec.page_id for spec in role_pages]
+
+    available_tracks = get_available_tracks(user.role)
+    track_ids = [t.track_id for t in available_tracks]
+    default_tid = default_track_id_for_role(user.role)
+    track_state_key = f"derma_active_track_{user.role}"
+    if st.session_state.get(track_state_key) not in track_ids:
+        st.session_state[track_state_key] = default_tid if default_tid in track_ids else track_ids[0]
 
     with st.sidebar:
         with st.container(key="derma_sidebar_layout"):
@@ -152,6 +157,33 @@ def main() -> None:
                 format_func=lambda pid: f"{page_by_id[pid].icon}    {page_by_id[pid].title}",
                 key=f"derma_navigation_{user.role}",
             )
+
+            selector_caption = "CLINICAL ENGINE" if user.role == "doctor" else "MODEL TRACK SWITCHER"
+            st.markdown(
+                f'<div class="nav-caption" style="margin-top:8px">{selector_caption}</div>',
+                unsafe_allow_html=True,
+            )
+            selected_track_id = st.selectbox(
+                selector_caption,
+                options=track_ids,
+                format_func=lambda tid: (
+                    MODEL_TRACKS[tid].doctor_label
+                    if user.role == "doctor"
+                    else MODEL_TRACKS[tid].display_name
+                ),
+                key=track_state_key,
+                label_visibility="collapsed",
+            )
+            active_track = get_track(selected_track_id)
+
+            bundle_available = is_track_bundle_available(selected_track_id)
+            bundle_path = find_bundle(selected_track_id)
+            try:
+                bundle = get_model_bundle(str(bundle_path) if bundle_path else None, track_id=selected_track_id)
+            except Exception:
+                bundle = None
+            model_version = bundle.model_version if bundle else active_track.version_tag
+
             active = analysis_view(current_context())
             if active:
                 st.markdown(
@@ -160,13 +192,18 @@ def main() -> None:
                     f'<div class="sidebar-meta">{escape(str(active["source"]))} · {escape(str(active["model_version"] or "Unavailable"))}</div></div>',
                     unsafe_allow_html=True,
                 )
-            status_class = "online" if bundle else "offline"
-            status_text = "Model available" if bundle else "Model unavailable"
+            status_class = "online" if bundle is not None else "offline"
+            status_text = "Model available" if bundle is not None else "Model unavailable"
+            bundle_label = (
+                "ViT-LoRA + ConvNeXt-Tiny"
+                if active_track.is_ensemble
+                else (bundle_path.name if bundle_path else "No deployment bundle")
+            )
             st.markdown(
                 '<div class="sidebar-footer"><div class="sidebar-overline">SYSTEM STATUS</div>'
                 f'<div class="sidebar-status"><span class="status-dot {status_class}"></span>{status_text}</div>'
-                f'<div class="sidebar-meta">{escape(bundle_path.name if bundle_path else "No deployment bundle")}</div>'
-                f'<div class="sidebar-meta">Version {escape(model_version or "Unavailable")}</div>'
+                f'<div class="sidebar-meta">{escape(active_track.architecture)}</div>'
+                f'<div class="sidebar-meta">{escape(bundle_label)} · Version {escape(model_version or "Unavailable")}</div>'
                 '<div class="sidebar-meta">Research mode</div></div>',
                 unsafe_allow_html=True,
             )
@@ -187,24 +224,27 @@ def main() -> None:
         st.error(f"Persistence services could not initialize: {exc}")
 
     service = None
-    if current_spec.page_id == "triage" and bundle_path:
+    if current_spec.page_id == "triage" and bundle_available:
         try:
-            service = get_prediction_service(str(bundle_path))
+            service = get_prediction_service(
+                str(bundle_path) if bundle_path else None,
+                track_id=selected_track_id,
+            )
         except Exception as exc:
-            st.error(f"The configured model bundle could not be loaded: {exc}")
-    elif current_spec.page_id == "triage" and not bundle_path:
+            st.error(f"The configured model track ({selected_track_id}) could not be loaded: {exc}")
+    elif current_spec.page_id == "triage" and not bundle_available:
         st.info(
-            "No trained model bundle was found in `artifacts/baseline/bundles/`. "
+            f"No trained model bundle was found for track `{selected_track_id}`. "
             "Train/export a deployment bundle to enable image inference. "
             "Evaluation, documentation, and saved case history remain available."
         )
 
     if current_spec.page_id == "triage":
-        upload.render(service, history_manager, user=user)
+        upload.render(service, history_manager, user=user, track_id=selected_track_id)
     elif current_spec.page_id == "evidence":
-        metrics.render(history_manager, user=user, users_repo=users_repo)
+        metrics.render(history_manager, user=user, users_repo=users_repo, track_id=selected_track_id)
     elif current_spec.page_id == "model_card":
-        model_card.render()
+        model_card.render(track_id=selected_track_id)
     else:
         history.render(history_manager, user=user)
 

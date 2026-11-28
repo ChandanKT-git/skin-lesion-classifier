@@ -204,3 +204,88 @@ def test_review_queue_csv_export_serializes_telemetry_without_image_data():
     assert "mel|akiec" in lines[1]
     assert "confirmed" in lines[1]
     assert "secret_key.png" not in csv_text
+
+
+def test_model_track_catalog_and_ensemble_prediction_service():
+    from types import SimpleNamespace
+    from skin_lesion.app.services import (
+        EnsembleBundleMetadata,
+        EnsemblePredictionService,
+        get_available_tracks,
+        load_all_track_evaluations,
+        load_evaluation_report,
+    )
+    from skin_lesion.dataclasses import PredictionResult
+    from skin_lesion.inference.quality_gate import QualityGate
+
+    # Doctor sees curated 2 tracks; ML Reviewer sees all 4 tracks
+    doc_tracks = [t.track_id for t in get_available_tracks("doctor")]
+    rev_tracks = [t.track_id for t in get_available_tracks("ml_reviewer")]
+    assert doc_tracks == ["ensemble", "lora"]
+    assert rev_tracks == ["ensemble", "lora", "convnext", "baseline"]
+
+    # Track-specific OOF report loading
+    all_evals = load_all_track_evaluations()
+    assert {"baseline", "lora", "convnext", "ensemble"} <= set(all_evals)
+    assert load_evaluation_report("ensemble")["macro_f1"] > load_evaluation_report("baseline")["macro_f1"]
+
+    # EnsemblePredictionService soft-voting and Jensen-Shannon divergence breakdown
+    classes = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
+    vit_probs = {"akiec": 0.02, "bcc": 0.04, "bkl": 0.04, "df": 0.02, "mel": 0.56, "nv": 0.30, "vasc": 0.02}
+    cnn_probs = {"akiec": 0.02, "bcc": 0.04, "bkl": 0.04, "df": 0.02, "mel": 0.28, "nv": 0.58, "vasc": 0.02}
+
+    vit_service = SimpleNamespace(
+        quality_gate=QualityGate(),
+        device="cpu",
+        predict=lambda img, bypass_quality_gate=False: PredictionResult(
+            predicted_class="mel",
+            confidence=0.56,
+            class_probabilities=vit_probs,
+            is_inconclusive=False,
+            risk_flags=["mel"],
+            model_version="0.1.0-lora",
+            config_hash="vit_hash",
+            quality_gate_passed=True,
+            blur_score=48.0,
+        ),
+    )
+    cnn_service = SimpleNamespace(
+        quality_gate=QualityGate(),
+        device="cpu",
+        predict=lambda img, bypass_quality_gate=False: PredictionResult(
+            predicted_class="nv",
+            confidence=0.58,
+            class_probabilities=cnn_probs,
+            is_inconclusive=False,
+            risk_flags=["mel"],
+            model_version="0.1.0-convnext",
+            config_hash="cnn_hash",
+            quality_gate_passed=True,
+            blur_score=48.0,
+        ),
+    )
+    ens_bundle = EnsembleBundleMetadata(
+        model_version="0.1.0-ensemble",
+        config_hash="ens_hash",
+        backbone_name="dinov2_vits14_lora+convnext_tiny",
+        input_size=224,
+        class_order=classes,
+        preprocessing_config={},
+        temperature=1.2,
+        global_confidence_threshold=0.35,
+        high_risk_thresholds={"mel": 0.20, "bcc": 0.20, "akiec": 0.20},
+        metadata={},
+        vit_weight=0.50,
+        cnn_weight=0.50,
+    )
+    ens_service = EnsemblePredictionService(vit_service, cnn_service, ens_bundle)
+    res = ens_service.predict(b"fake_bytes")
+
+    # 0.5 * 0.56 + 0.5 * 0.28 = 0.42 (mel), 0.5 * 0.30 + 0.5 * 0.58 = 0.44 (nv)
+    assert res.predicted_class == "nv"
+    assert res.confidence == pytest.approx(0.44)
+    assert "mel" in res.risk_flags  # p(mel) = 0.42 >= 0.20 independent high-risk alert
+    assert res.model_version == "0.1.0-ensemble"
+    assert ens_service.last_member_breakdown is not None
+    assert ens_service.last_member_breakdown["top1_agreement"] is False
+    assert ens_service.last_member_breakdown["js_divergence_bits"] > 0.0

@@ -7,7 +7,7 @@ import streamlit as st
 from skin_lesion.app.components import render_analysis_context, section
 from skin_lesion.app.context import current_context
 from skin_lesion.app.services import (
-    ROOT, artifact_signature, find_bundle, get_model_bundle, load_cv_summary,
+    ROOT, artifact_signature, find_bundle, get_model_bundle, get_track, load_cv_summary,
     load_evaluation_report, load_model_card,
 )
 from skin_lesion.config.manager import ConfigManager
@@ -47,8 +47,14 @@ def _card_body_for_comparison(markdown):
     return re.sub(r"(?m)^(\| Card generated \| ).*( \|)$", r"\1<TIMESTAMP>\2", markdown).strip()
 
 
-def render() -> None:
-    config_path = ROOT / "configs" / "config.yaml"
+def render(track_id: str | None = None) -> None:
+    active_track = get_track(track_id)
+    track_cfg_path = ROOT / active_track.config_file
+    config_path = (
+        track_cfg_path
+        if (track_cfg_path.is_file() and not active_track.is_ensemble)
+        else ROOT / "configs" / "config.yaml"
+    )
     config_manager = ConfigManager(config_path) if config_path.is_file() else None
     config = {}
     if config_manager:
@@ -57,17 +63,20 @@ def render() -> None:
         except Exception as exc:
             config_manager = None
             st.warning(f"Configuration metadata is unavailable: {exc}")
-    summary = load_cv_summary() or {}
-    report = load_evaluation_report()
-    bundle_path = find_bundle()
+    summary = load_cv_summary(track_id) or {}
+    report = load_evaluation_report(track_id)
+    bundle_path = find_bundle(track_id)
     try:
-        bundle = get_model_bundle(str(bundle_path)) if bundle_path else None
+        bundle = get_model_bundle(str(bundle_path) if bundle_path else None, track_id=track_id)
     except Exception as exc:
         bundle = None
         st.warning(f"The selected bundle could not be read: {exc}")
-    saved_card = load_model_card()
+    saved_card = load_model_card(track_id)
 
-    st.caption("Deployment facts come from the selected bundle. Evaluation results remain attributed to the OOF report.")
+    st.caption(
+        f"Active model track: **{active_track.display_name}** (`{active_track.version_tag}`). "
+        "Deployment facts come from the selected bundle; evaluation results are attributed to the track's OOF report."
+    )
 
     if bundle is None:
         st.warning("No readable deployed model bundle was found. Deployed model metadata is unavailable.")

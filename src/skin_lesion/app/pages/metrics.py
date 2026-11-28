@@ -2,6 +2,8 @@
 from datetime import datetime
 import json
 
+from typing import Optional
+
 import numpy as np
 import streamlit as st
 
@@ -9,7 +11,17 @@ from skin_lesion.app.auth import require_role
 from skin_lesion.app.components import CLASS_CLINICAL_LABELS, render_analysis_context, section
 from skin_lesion.app.context import analysis_view, current_context
 from skin_lesion.app.services import (
-    ROOT, artifact_signature, find_bundle, get_model_bundle, load_cv_summary, load_evaluation_report,
+    MODEL_TRACKS,
+    REVIEWER_TRACK_IDS,
+    ROOT,
+    artifact_signature,
+    evaluation_report_path,
+    find_bundle,
+    get_model_bundle,
+    get_track,
+    load_all_track_evaluations,
+    load_cv_summary,
+    load_evaluation_report,
 )
 
 DISPLAY_CLASS_ORDER = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
@@ -267,7 +279,54 @@ def _render_reviewer_analytics_and_access_log(history_manager, users_repo) -> No
                 st.warning(f"Access log is unavailable: {exc}")
 
 
-def render(history_manager=None, user=None, users_repo=None) -> None:
+def _render_cross_track_benchmark_table(active_track_id: Optional[str]) -> None:
+    all_reports = load_all_track_evaluations()
+    if len(all_reports) < 2:
+        return
+    section(
+        "CROSS-ARCHITECTURE OOF BENCHMARK (ALL 4 TRACKS)",
+        "Pooled 5-fold out-of-fold comparison across 10,015 HAM10000 images · zero lesion leakage",
+    )
+    rows = []
+    for tid in REVIEWER_TRACK_IDS:
+        rep = all_reports.get(tid)
+        if not rep:
+            continue
+        track = MODEL_TRACKS[tid]
+        cm = np.asarray(rep.get("confusion_matrix") or [[0]], dtype=float)
+        top1_acc = float(np.trace(cm) / cm.sum()) if cm.size == 49 and cm.sum() > 0 else None
+        per_rec = rep.get("per_class_recall") or {}
+        bal_acc = float(np.mean(list(per_rec.values()))) if per_rec else None
+        hr = (rep.get("high_risk_vs_benign_sensitivity_at_90_specificity") or {}).get("pooled_outer_test") or {}
+        melnv = rep.get("mel_nv_confusion") or {}
+        marker = "★ ACTIVE" if tid == active_track_id else ""
+        rows.append({
+            "Active": marker,
+            "Track": track.display_name.split("·")[0].strip(),
+            "Architecture": track.architecture,
+            "Top-1 Acc": f"{top1_acc:.2%}" if top1_acc is not None else "—",
+            "Balanced Acc": f"{bal_acc:.2%}" if bal_acc is not None else "—",
+            "Macro F1": f"{rep['macro_f1']:.4f}" if isinstance(rep.get("macro_f1"), (int, float)) else "—",
+            "HR Sens @ 90% Spec": f"{hr['sensitivity']:.2%}" if isinstance(hr.get("sensitivity"), (int, float)) else "—",
+            "Mel Recall": f"{per_rec['mel']:.2%}" if isinstance(per_rec.get("mel"), (int, float)) else "—",
+            "BCC Recall": f"{per_rec['bcc']:.2%}" if isinstance(per_rec.get("bcc"), (int, float)) else "—",
+            "AKIEC Recall": f"{per_rec['akiec']:.2%}" if isinstance(per_rec.get("akiec"), (int, float)) else "—",
+            "Mel↔Nevus Conf": (
+                f"{melnv['bidirectional_confusion_rate']:.2%}"
+                if isinstance(melnv.get("bidirectional_confusion_rate"), (int, float))
+                else "—"
+            ),
+            "ECE (Calibrated)": (
+                f"{rep['ece_after_temperature_scaling']:.4f}"
+                if isinstance(rep.get("ece_after_temperature_scaling"), (int, float))
+                else "—"
+            ),
+        })
+    if rows:
+        st.dataframe(rows, hide_index=True, use_container_width=True)
+
+
+def render(history_manager=None, user=None, users_repo=None, track_id: Optional[str] = None) -> None:
     if user is not None:
         require_role(user, "doctor", "ml_reviewer")
     is_doctor = user is not None and user.role == "doctor"
@@ -308,16 +367,19 @@ def render(history_manager=None, user=None, users_repo=None) -> None:
         except Exception as exc:
             st.warning(f"Case audit events are unavailable: {exc}")
 
-    section("GLOBAL MODEL EVALUATION", "Pooled out-of-fold results from the evaluation artifact")
-    report = load_evaluation_report()
-    summary = load_cv_summary()
-    report_path = (
-        ROOT / "artifacts" / "baseline" / "reports" / "oof_evaluation.json"
-        if (ROOT / "artifacts" / "baseline" / "reports" / "oof_evaluation.json").is_file()
-        else ROOT / "artifacts" / "reports" / "oof_evaluation.json"
+    active_track = get_track(track_id)
+    if not is_doctor:
+        _render_cross_track_benchmark_table(active_track.track_id)
+
+    section(
+        f"GLOBAL MODEL EVALUATION · {active_track.display_name.split('·')[0].strip().upper()}",
+        f"Pooled out-of-fold results for track '{active_track.track_id}'",
     )
+    report = load_evaluation_report(active_track.track_id)
+    summary = load_cv_summary(active_track.track_id)
+    report_path = evaluation_report_path(active_track.track_id)
     if report is None:
-        st.info("The pooled evaluation report is missing or invalid (`artifacts/baseline/reports/oof_evaluation.json`). Generate it with `python scripts/evaluate.py` after producing OOF predictions.")
+        st.info(f"The pooled evaluation report is missing or invalid (`{report_path.relative_to(ROOT)}`). Generate it with `python scripts/evaluate.py` after producing OOF predictions.")
         return
 
     sample_count = report.get("sample_count")
@@ -361,9 +423,9 @@ def render(history_manager=None, user=None, users_repo=None) -> None:
     if not available:
         st.info("No top-level metrics are available in this report.")
 
-    bundle_path = find_bundle()
+    bundle_path = find_bundle(active_track.track_id)
     try:
-        bundle = get_model_bundle(str(bundle_path)) if bundle_path else None
+        bundle = get_model_bundle(str(bundle_path) if bundle_path else None, track_id=active_track.track_id)
     except Exception as exc:
         bundle = None
         if not is_doctor:
