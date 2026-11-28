@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Iterator, Optional, Union
 
 from skin_lesion.exceptions import PersistenceError
+from skin_lesion.persistence.migrations import SCHEMA_VERSION, migrate_if_needed
 
 logger = logging.getLogger(__name__)
 
@@ -67,12 +68,18 @@ class SQLiteConnectionManager:
         return conn
 
     def initialize_schema(self) -> None:
-        """Creates tables, constraints, and indexes from ``docs/schema.sql`` (idempotent)."""
+        """Creates or migrates tables, constraints, and indexes from ``docs/schema.sql`` (idempotent)."""
         if not self.schema_path.is_file():
             raise PersistenceError(f"Schema file not found: {self.schema_path}")
         ddl = self.schema_path.read_text(encoding="utf-8")
+        conn = self.get_connection()
         try:
-            self.get_connection().executescript(ddl)
+            migrate_if_needed(conn)
+            conn.executescript(ddl)
+            conn.execute("PRAGMA foreign_keys = ON;")
+            current_version = int(conn.execute("PRAGMA user_version;").fetchone()[0])
+            if current_version < SCHEMA_VERSION:
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
         except sqlite3.Error as exc:
             raise PersistenceError(f"Schema initialization failed: {exc}") from exc
 

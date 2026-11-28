@@ -35,16 +35,34 @@ def test_wal_mode_enabled(manager):
 
 def test_schema_creates_all_tables_and_is_idempotent(manager):
     manager.initialize_schema()
+    conn = manager.get_connection()
     tables = {
         r[0]
-        for r in manager.get_connection().execute("SELECT name FROM sqlite_master WHERE type='table'")
+        for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
-    assert {"model_versions", "predictions", "prediction_probabilities", "audit_events"} <= tables
+    assert {
+        "model_versions",
+        "users",
+        "user_sessions",
+        "predictions",
+        "prediction_probabilities",
+        "audit_events",
+        "case_reviews",
+        "auth_events",
+    } <= tables
     indexes = {
         r[0]
-        for r in manager.get_connection().execute("SELECT name FROM sqlite_master WHERE type='index'")
+        for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")
     }
-    assert "idx_predictions_created_at" in indexes
+    assert {
+        "idx_predictions_created_at",
+        "idx_predictions_user_created",
+        "idx_audit_actor",
+        "idx_case_reviews_case_kind",
+        "idx_auth_events_user_time",
+        "idx_user_sessions_user",
+    } <= indexes
+    assert conn.execute("PRAGMA user_version;").fetchone()[0] == 2
 
 
 def test_foreign_key_violation_rejected(manager):
