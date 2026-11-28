@@ -169,7 +169,7 @@ def main() -> None:
                 format_func=lambda tid: (
                     MODEL_TRACKS[tid].doctor_label
                     if user.role == "doctor"
-                    else MODEL_TRACKS[tid].short_label
+                    else getattr(MODEL_TRACKS[tid], "short_label", MODEL_TRACKS[tid].display_name)
                 ),
                 key=track_state_key,
                 label_visibility="collapsed",
