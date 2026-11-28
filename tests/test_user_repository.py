@@ -138,3 +138,30 @@ def test_cookie_session_token_create_resolve_expire_and_revoke(users_repo):
     assert users_repo.resolve_session(token2) is None
     purged = users_repo.purge_expired_sessions()
     assert purged >= 2
+
+
+def test_config_manager_loads_all_configs_and_validates_optional_auth_section(tmp_path):
+    from copy import deepcopy
+    from pathlib import Path
+    import yaml
+
+    from skin_lesion.config.manager import ConfigManager
+    from skin_lesion.exceptions import ConfigError
+
+    for cfg_name in ("config.yaml", "config_lora.yaml", "config_convnext.yaml"):
+        cfg_path = Path("configs") / cfg_name
+        if cfg_path.is_file():
+            loaded = ConfigManager(cfg_path).load()
+            assert "persistence" in loaded
+
+    base_cfg = ConfigManager(Path("configs/config.yaml")).load()
+    assert "auth" in base_cfg
+    assert base_cfg["auth"]["cookie_name"] == "derma_session"
+
+    # Invalid auth role should raise ConfigError
+    bad_cfg = deepcopy(base_cfg)
+    bad_cfg["auth"]["self_registration_roles"] = ["doctor", "root_admin"]
+    bad_path = tmp_path / "bad_auth.yaml"
+    bad_path.write_text(yaml.dump(bad_cfg), encoding="utf-8")
+    with pytest.raises(ConfigError, match="self_registration_roles"):
+        ConfigManager(bad_path).load()

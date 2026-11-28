@@ -1,6 +1,7 @@
 """Opt-in case history: consent gating, role-scoped access control, retention cleanup, and fail-soft saving."""
 
 import logging
+import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -14,6 +15,8 @@ from skin_lesion.exceptions import AuthorizationError, PersistenceError
 from skin_lesion.persistence.connection import SQLiteConnectionManager
 from skin_lesion.persistence.image_store import ImageStore
 from skin_lesion.persistence.repository import PredictionRepository
+from skin_lesion.persistence.security import DEFAULT_ITERATIONS, MIN_PASSWORD_LENGTH
+from skin_lesion.persistence.users import UserRepository
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +34,16 @@ class SaveOutcome:
 class CleanupReport:
     expired_deleted: int = 0
     orphan_files_deleted: int = 0
+
+
+@dataclass
+class PersistenceServices:
+    """Unified persistence bundle sharing one SQLiteConnectionManager across history and auth."""
+
+    db: SQLiteConnectionManager
+    history: "HistoryManager"
+    users: UserRepository
+    auth_config: Dict[str, Any]
 
 
 class HistoryManager:
@@ -437,21 +450,49 @@ class HistoryManager:
         return report
 
 
+def build_persistence(
+    persistence_config: Mapping[str, Any],
+    auth_config: Optional[Mapping[str, Any]] = None,
+    base_dir: Union[str, Path] = ".",
+) -> PersistenceServices:
+    """Wires a single shared SQLiteConnectionManager for HistoryManager and UserRepository."""
+    base = Path(base_dir)
+    env_db = os.environ.get("DERMAAI_DB_PATH")
+    db_path = Path(env_db) if env_db else Path(persistence_config["database_path"])
+    img_dir = Path(persistence_config["image_storage_dir"])
+    manager = SQLiteConnectionManager(db_path if db_path.is_absolute() else base / db_path)
+    manager.initialize_schema()
+
+    auth_cfg = dict(auth_config or {})
+    users_repo = UserRepository(
+        manager,
+        hash_iterations=int(auth_cfg.get("pbkdf2_iterations", DEFAULT_ITERATIONS)),
+        password_min_length=int(auth_cfg.get("password_min_length", MIN_PASSWORD_LENGTH)),
+        max_failed_attempts=int(auth_cfg.get("max_failed_attempts", 5)),
+        lockout_window_seconds=int(auth_cfg.get("lockout_window_seconds", 300)),
+    )
+    if auth_cfg.get("demo_accounts_enabled", True):
+        users_repo.ensure_demo_users()
+
+    history_mgr = HistoryManager(
+        repository=PredictionRepository(manager),
+        image_store=ImageStore(img_dir if img_dir.is_absolute() else base / img_dir),
+        retention_days=int(persistence_config.get("retention_days", 90)),
+    )
+    return PersistenceServices(
+        db=manager,
+        history=history_mgr,
+        users=users_repo,
+        auth_config=auth_cfg,
+    )
+
+
 def build_history_manager(
     persistence_config: Mapping[str, Any],
     base_dir: Union[str, Path] = ".",
 ) -> HistoryManager:
     """Wires connection, schema, repository, and image store from the config 'persistence' section."""
-    base = Path(base_dir)
-    db_path = Path(persistence_config["database_path"])
-    img_dir = Path(persistence_config["image_storage_dir"])
-    manager = SQLiteConnectionManager(db_path if db_path.is_absolute() else base / db_path)
-    manager.initialize_schema()
-    return HistoryManager(
-        repository=PredictionRepository(manager),
-        image_store=ImageStore(img_dir if img_dir.is_absolute() else base / img_dir),
-        retention_days=int(persistence_config.get("retention_days", 90)),
-    )
+    return build_persistence(persistence_config, auth_config=None, base_dir=base_dir).history
 
 
 def run_startup_retention_cleanup(

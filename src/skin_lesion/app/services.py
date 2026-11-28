@@ -11,7 +11,7 @@ from skin_lesion.config.manager import ConfigManager
 from skin_lesion.inference.prediction_service import PredictionService
 from skin_lesion.inference.quality_gate import QualityGate
 from skin_lesion.model.bundle import load_bundle
-from skin_lesion.persistence.history import build_history_manager
+from skin_lesion.persistence.history import PersistenceServices, build_persistence
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -25,12 +25,25 @@ def artifact_signature(path: Path) -> tuple[str, int, int] | None:
         return None
 
 
-@st.cache_resource(show_spinner="Initializing privacy and retention services…")
-def get_history_manager():
+@st.cache_resource(show_spinner="Initializing privacy, authentication, and retention services…")
+def get_persistence() -> PersistenceServices:
     cfg = ConfigManager(ROOT / "configs" / "config.yaml").load()
-    manager = build_history_manager(cfg["persistence"], ROOT)
-    manager.run_retention_cleanup()
-    return manager
+    services = build_persistence(cfg["persistence"], cfg.get("auth"), ROOT)
+    services.history.run_retention_cleanup()
+    services.users.purge_expired_sessions()
+    return services
+
+
+def get_history_manager():
+    return get_persistence().history
+
+
+def get_user_repository():
+    return get_persistence().users
+
+
+def get_auth_config() -> dict[str, Any]:
+    return dict(get_persistence().auth_config)
 
 
 def find_bundle() -> Path | None:

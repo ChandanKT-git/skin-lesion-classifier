@@ -169,3 +169,28 @@ def test_startup_hook_never_raises(tmp_path):
 def test_retention_days_must_be_positive(history):
     with pytest.raises(ValueError):
         HistoryManager(history.repository, history.image_store, retention_days=0)
+
+
+def test_build_persistence_shares_connection_and_respects_env_override(tmp_path, monkeypatch):
+    from skin_lesion.persistence.history import build_persistence
+
+    override_db = tmp_path / "override" / "env_skin.db"
+    monkeypatch.setenv("DERMAAI_DB_PATH", str(override_db))
+    cfg = {
+        "database_path": str(tmp_path / "default.db"),
+        "image_storage_dir": str(tmp_path / "imgs"),
+        "retention_days": 90,
+    }
+    auth_cfg = {
+        "demo_accounts_enabled": True,
+        "pbkdf2_iterations": 2_000,
+    }
+    services = build_persistence(cfg, auth_cfg)
+    try:
+        assert services.db is services.history.repository.db
+        assert services.db is services.users.db
+        assert services.db.database_path == override_db
+        assert services.users.get_by_username("demo_doctor") is not None
+        assert services.users.get_by_username("demo_reviewer") is not None
+    finally:
+        services.db.close()

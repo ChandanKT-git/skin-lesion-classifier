@@ -167,7 +167,7 @@ class ConfigManager:
         if (isinstance(blur_threshold, bool) or not isinstance(blur_threshold, (int, float))
                 or not math.isfinite(float(blur_threshold)) or blur_threshold < 0):
             raise ConfigError("Field 'quality_gate.blur_threshold' must be a finite non-negative float")
-        warning_threshold = qg_cfg.get("blur_warning_threshold", 35.0)
+        warning_threshold = qg_cfg.get("blur_warning_threshold", max(35.0, float(blur_threshold)))
         if (isinstance(warning_threshold, bool) or not isinstance(warning_threshold, (int, float))
                 or not math.isfinite(float(warning_threshold)) or warning_threshold < blur_threshold):
             raise ConfigError("Field 'quality_gate.blur_warning_threshold' must be finite and at least blur_threshold")
@@ -197,3 +197,31 @@ class ConfigManager:
                 raise ConfigError(f"Section 'persistence' is missing required field '{key}'")
         if not isinstance(pers_cfg["retention_days"], int) or pers_cfg["retention_days"] <= 0:
             raise ConfigError("Field 'persistence.retention_days' must be a positive integer")
+
+        # 10. Optional Section: auth
+        if "auth" in cfg:
+            auth_cfg = cfg["auth"]
+            if not isinstance(auth_cfg, dict):
+                raise ConfigError("Configuration section 'auth' must be a dictionary")
+            for bool_key in ("demo_accounts_enabled", "self_registration_enabled"):
+                if bool_key in auth_cfg and not isinstance(auth_cfg[bool_key], bool):
+                    raise ConfigError(f"Field 'auth.{bool_key}' must be a boolean")
+            if "self_registration_roles" in auth_cfg:
+                roles = auth_cfg["self_registration_roles"]
+                if not isinstance(roles, list) or not all(r in ("doctor", "ml_reviewer") for r in roles):
+                    raise ConfigError("Field 'auth.self_registration_roles' must be a list of valid roles")
+            for int_key, min_val in (
+                ("password_min_length", 1),
+                ("pbkdf2_iterations", 1000),
+                ("max_failed_attempts", 1),
+                ("lockout_window_seconds", 1),
+                ("cookie_ttl_days", 1),
+            ):
+                if int_key in auth_cfg:
+                    val = auth_cfg[int_key]
+                    if isinstance(val, bool) or not isinstance(val, int) or val < min_val:
+                        raise ConfigError(f"Field 'auth.{int_key}' must be an integer >= {min_val}")
+            if "cookie_name" in auth_cfg:
+                cname = auth_cfg["cookie_name"]
+                if not isinstance(cname, str) or not cname.strip():
+                    raise ConfigError("Field 'auth.cookie_name' must be a non-empty string")

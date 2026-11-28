@@ -70,3 +70,14 @@ persistence:
   database_path: "data/skin_classifier.db"
   image_storage_dir: "data/sanitized_images"
   retention_days: 90
+
+auth:
+  demo_accounts_enabled: true
+  self_registration_enabled: true
+  self_registration_roles: ["doctor", "ml_reviewer"]
+  password_min_length: 8
+  pbkdf2_iterations: 600000
+  max_failed_attempts: 5
+  lockout_window_seconds: 300
+  cookie_name: "derma_session"
+  cookie_ttl_days: 7
