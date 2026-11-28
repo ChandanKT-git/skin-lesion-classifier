@@ -156,6 +156,22 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
 .amber-box { border:1px solid #64512C; background:#19160F; color:#FCD34D; }
 .green-box { border:1px solid #31553B; background:#101810; color:#86EFAC; }
 .doc-meta { color:var(--muted); font:11px ui-monospace,SFMono-Regular,Consolas,monospace; }
+.auth-shell { max-width:740px; margin:12px 0 18px; }
+.auth-kicker { color:var(--muted); font-size:10px; font-weight:650; letter-spacing:.15em; margin:14px 0 6px; text-transform:uppercase; }
+.auth-title { color:var(--text); font:700 32px/1.15 Montserrat,Inter,sans-serif; letter-spacing:-.04em; margin:0 0 8px !important; }
+.auth-subtitle { color:var(--secondary); font-size:14px; margin:0 !important; }
+.auth-persona-card { min-height:112px; margin-bottom:8px; }
+.auth-persona-title { color:var(--text); font:650 15px/1.3 Montserrat,Inter,sans-serif; margin:6px 0 4px; }
+.role-badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.role-badge.doctor { background:#0F2926; border:1px solid #1E5E55; color:#5EEAD4; }
+.role-badge.ml_reviewer { background:#231836; border:1px solid #53388E; color:#C4B5FD; }
+.demo-pill { display:inline-block; padding:2px 6px; border-radius:5px; background:#27272A; border:1px solid #3F3F46; color:#D4D4D8; font-size:9px; font-weight:650; letter-spacing:.07em; }
+.sidebar-user-card { border:1px solid #262626; border-radius:9px; background:#121212; padding:10px 11px; margin:0 0 8px; }
+.sidebar-user-top { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px; }
+.sidebar-user-name { color:var(--text); font-size:13px; font-weight:600; line-height:1.3; overflow-wrap:anywhere; }
+.sidebar-user-handle { color:var(--muted); font:11px ui-monospace,SFMono-Regular,Consolas,monospace; margin-top:2px; }
+.takeaway-card { border:1px solid #2B3936; border-radius:9px; background:#101615; padding:12px 14px; margin:8px 0; color:#E4E4E7; font-size:13px; line-height:1.55; }
+.telemetry-card { border:1px solid #312842; border-radius:9px; background:#131118; padding:12px 14px; margin:8px 0; }
 [data-testid="stMarkdownContainer"] h2,[data-testid="stMarkdownContainer"] h3 { color:#F4F4F5; font-family:Montserrat,Inter,sans-serif; letter-spacing:-.02em; }
 [data-testid="stMarkdownContainer"] h2 { font-size:20px; }
 [data-testid="stMarkdownContainer"] h3 { font-size:16px; }

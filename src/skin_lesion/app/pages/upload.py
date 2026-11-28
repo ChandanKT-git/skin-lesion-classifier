@@ -15,7 +15,7 @@ from skin_lesion.exceptions import QualityGateError
 RISK_LABELS = {"mel": "Melanoma", "bcc": "Basal cell carcinoma", "akiec": "Actinic keratoses / intraepithelial carcinoma"}
 
 
-def render(service, history_manager) -> None:
+def render(service, history_manager, user=None) -> None:
     section("IMAGE WORKSPACE", "JPEG / PNG")
     st.markdown(
         '<p class="upload-instruction">Drop a dermoscopic image to begin quality validation and analysis.</p>',

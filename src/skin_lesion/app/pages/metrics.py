@@ -154,7 +154,7 @@ def _ci_bounds(value):
     return None
 
 
-def render(history_manager=None) -> None:
+def render(history_manager=None, user=None, users_repo=None) -> None:
     context = current_context()
     section("CURRENT ANALYSIS", "Individual result · not a dataset metric")
     render_analysis_context(context, compact=False, show_image=True)

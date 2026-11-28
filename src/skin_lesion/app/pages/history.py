@@ -14,7 +14,7 @@ def _date_bound(value, end=False):
     return datetime.combine(value, time.max if end else time.min, tzinfo=timezone.utc)
 
 
-def render(manager) -> None:
+def render(manager, user=None) -> None:
     if manager is None:
         st.info("Case history is unavailable because persistence services did not initialize.")
         return

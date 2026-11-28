@@ -1,36 +1,139 @@
-"""DermaAI research workspace entry point."""
+"""DermaAI research workspace entry point with dual-persona auth gate and role-scoped routing."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from html import escape
+from typing import Dict, List
+
 import streamlit as st
 
 from skin_lesion.app import components
-from skin_lesion.app.context import analysis_view, current_context
-from skin_lesion.app.services import (
-    find_bundle, get_history_manager, get_model_bundle, get_prediction_service,
+from skin_lesion.app.auth import (
+    ROLE_DISPLAY_LABELS,
+    current_user,
+    flush_pending_cookie_script,
+    render_auth_gate,
+    render_sidebar_user_card,
 )
+from skin_lesion.app.context import analysis_view, current_context
 from skin_lesion.app.pages import history, metrics, model_card, upload
+from skin_lesion.app.services import (
+    find_bundle,
+    get_auth_config,
+    get_history_manager,
+    get_model_bundle,
+    get_prediction_service,
+    get_user_repository,
+)
+from skin_lesion.dataclasses import Role
 
-PAGES = {
-    "Upload & Triage": ("◫", "Analyze a dermoscopic image with the deployed research model."),
-    "Metrics & Audit": ("▦", "Review pooled cross-validation evidence and audit metrics."),
-    "Model Card": ("◇", "Model documentation, intended use, and limitations."),
-    "Case History": ("▤", "Consent-based, time-limited saved cases."),
+
+@dataclass(frozen=True)
+class PageSpec:
+    page_id: str
+    icon: str
+    title: str
+    description: str
+
+
+PAGE_REGISTRY: Dict[Role, List[PageSpec]] = {
+    "doctor": [
+        PageSpec(
+            "triage",
+            "◫",
+            "Upload & Triage",
+            "Clinical dermoscopy triage support with high-risk alerts and plain-language summary.",
+        ),
+        PageSpec(
+            "cases",
+            "▤",
+            "My Case History",
+            "Your consent-saved clinical cases, notes, and 90-day retention status.",
+        ),
+        PageSpec(
+            "evidence",
+            "▦",
+            "Model Evidence",
+            "Summary of cross-validation sensitivity, specificity, and clinical operating limits.",
+        ),
+        PageSpec(
+            "model_card",
+            "◇",
+            "Model Card",
+            "Model documentation, intended use, and clinical limitations.",
+        ),
+    ],
+    "ml_reviewer": [
+        PageSpec(
+            "triage",
+            "◫",
+            "Inference Lab",
+            "Inspect QualityGate blur telemetry, DecisionPolicy threshold traces, and class probabilities.",
+        ),
+        PageSpec(
+            "cases",
+            "▤",
+            "Review Queue",
+            "Cross-case audit queue with failure-mode tagging, ground-truth review, and CSV export.",
+        ),
+        PageSpec(
+            "evidence",
+            "▦",
+            "Metrics & Audit",
+            "Full out-of-fold evaluation, calibration, review analytics, and authentication access log.",
+        ),
+        PageSpec(
+            "model_card",
+            "◇",
+            "Model Card",
+            "Model documentation, intended use, and clinical limitations.",
+        ),
+    ],
 }
+
+# Backwards-compatible mapping for any external callers referencing PAGES
+PAGES = {spec.title: (spec.icon, spec.description) for spec in PAGE_REGISTRY["doctor"]}
+
+
+def get_pages_for_role(role: Role) -> List[PageSpec]:
+    return list(PAGE_REGISTRY.get(role, PAGE_REGISTRY["doctor"]))
 
 
 def main() -> None:
     st.set_page_config(
-        page_title="DermaAI | Research Workspace", page_icon="D", layout="wide",
+        page_title="DermaAI | Research Workspace",
+        page_icon="D",
+        layout="wide",
         initial_sidebar_state="expanded",
     )
     components.inject_theme()
+
+    try:
+        users_repo = get_user_repository()
+        auth_cfg = get_auth_config()
+    except Exception as exc:
+        users_repo = None
+        auth_cfg = {}
+        st.error(f"Authentication services could not initialize: {exc}")
+
+    user = current_user(users_repo, auth_cfg)
+    if user is None:
+        render_auth_gate(users_repo, auth_cfg)
+        st.stop()
+        return
+
+    flush_pending_cookie_script()
+
     bundle_path = find_bundle()
     try:
         bundle = get_model_bundle(str(bundle_path)) if bundle_path else None
     except Exception:
         bundle = None
     model_version = bundle.model_version if bundle else None
+
+    role_pages = get_pages_for_role(user.role)
+    page_by_id = {spec.page_id: spec for spec in role_pages}
+    page_ids = [spec.page_id for spec in role_pages]
 
     with st.sidebar:
         with st.container(key="derma_sidebar_layout"):
@@ -40,11 +143,14 @@ def main() -> None:
                 unsafe_allow_html=True,
             )
             st.markdown('<div class="brand-subtitle">DERMOSCOPY INTELLIGENCE</div>', unsafe_allow_html=True)
+            render_sidebar_user_card(user, users_repo, auth_cfg)
             st.markdown('<div class="nav-caption">WORKSPACE</div>', unsafe_allow_html=True)
-            page = st.radio(
-                "Workspace", list(PAGES), label_visibility="collapsed",
-                format_func=lambda name: f"{PAGES[name][0]}    {name}",
-                key="derma_navigation",
+            selected_page_id = st.radio(
+                "Workspace",
+                page_ids,
+                label_visibility="collapsed",
+                format_func=lambda pid: f"{page_by_id[pid].icon}    {page_by_id[pid].title}",
+                key=f"derma_navigation_{user.role}",
             )
             active = analysis_view(current_context())
             if active:
@@ -65,30 +171,42 @@ def main() -> None:
                 unsafe_allow_html=True,
             )
 
-    components.render_page_header(page, PAGES[page][1], model_version, bundle is not None)
+    current_spec = page_by_id[selected_page_id]
+    components.render_page_header(
+        current_spec.title,
+        current_spec.description,
+        model_version,
+        bundle is not None,
+        persona_label=ROLE_DISPLAY_LABELS.get(user.role),
+    )
 
     try:
         history_manager = get_history_manager()
     except Exception as exc:
         history_manager = None
         st.error(f"Persistence services could not initialize: {exc}")
+
     service = None
-    if page == "Upload & Triage" and bundle_path:
+    if current_spec.page_id == "triage" and bundle_path:
         try:
             service = get_prediction_service(str(bundle_path))
         except Exception as exc:
             st.error(f"The configured model bundle could not be loaded: {exc}")
-    elif page == "Upload & Triage" and not bundle_path:
-        st.info("No trained model bundle was found in `artifacts/baseline/bundles/`. Train/export a deployment bundle to enable image inference. Evaluation, documentation, and saved case history remain available.")
+    elif current_spec.page_id == "triage" and not bundle_path:
+        st.info(
+            "No trained model bundle was found in `artifacts/baseline/bundles/`. "
+            "Train/export a deployment bundle to enable image inference. "
+            "Evaluation, documentation, and saved case history remain available."
+        )
 
-    if page == "Upload & Triage":
-        upload.render(service, history_manager)
-    elif page == "Metrics & Audit":
-        metrics.render(history_manager)
-    elif page == "Model Card":
+    if current_spec.page_id == "triage":
+        upload.render(service, history_manager, user=user)
+    elif current_spec.page_id == "evidence":
+        metrics.render(history_manager, user=user, users_repo=users_repo)
+    elif current_spec.page_id == "model_card":
         model_card.render()
     else:
-        history.render(history_manager)
+        history.render(history_manager, user=user)
 
 
 if __name__ == "__main__":

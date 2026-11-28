@@ -19,13 +19,20 @@ def section(title: str, detail: str = "") -> None:
     st.markdown(f'<div class="section-heading"><span>{escape(str(title))}</span><small>{escape(str(detail))}</small></div>', unsafe_allow_html=True)
 
 
-def render_page_header(title: str, description: str, model_version: str | None, model_available: bool) -> None:
-    """Consistent workspace title, model status, and persistent research disclaimer."""
+def render_page_header(
+    title: str,
+    description: str,
+    model_version: str | None,
+    model_available: bool,
+    persona_label: str | None = None,
+) -> None:
+    """Consistent workspace title, persona indicator, model status, and persistent research disclaimer."""
     status_class = "online" if model_available else "offline"
     status_text = "Model ready" if model_available else "Model unavailable"
+    eyebrow = f"DERMAAI / {persona_label.upper()}" if persona_label else "DERMAAI / WORKSPACE"
     st.markdown(
         '<div class="page-header"><div class="page-header-copy">'
-        '<div class="eyebrow">DERMAAI / WORKSPACE</div>'
+        f'<div class="eyebrow">{escape(eyebrow)}</div>'
         f'<h1 class="page-title">{escape(title)}</h1>'
         f'<p class="page-subtitle">{escape(description)}</p></div>'
         f'<div class="model-status {status_class}"><span class="status-dot"></span>'
