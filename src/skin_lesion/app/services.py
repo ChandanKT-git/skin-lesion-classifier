@@ -8,9 +8,7 @@ from typing import Any
 import streamlit as st
 
 from skin_lesion.config.manager import ConfigManager
-from skin_lesion.inference.prediction_service import PredictionService
 from skin_lesion.inference.quality_gate import QualityGate
-from skin_lesion.model.bundle import load_bundle
 from skin_lesion.persistence.history import PersistenceServices, build_persistence
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -66,6 +64,8 @@ def find_bundle() -> Path | None:
 
 @st.cache_resource(show_spinner=False)
 def _load_bundle_cached(bundle_path: str, mtime_ns: int, size: int, device: str):
+    from skin_lesion.model.bundle import load_bundle
+
     # Signature fields force a reload if a checkpoint is replaced at the same path.
     return load_bundle(bundle_path, device=device)
 
@@ -80,6 +80,8 @@ def get_model_bundle(bundle_path: str | None = None):
 
 @st.cache_resource(show_spinner="Loading DINOv2 model bundle…")
 def _get_prediction_service_cached(bundle_path: str, mtime_ns: int, size: int):
+    from skin_lesion.inference.prediction_service import PredictionService
+
     cfg = ConfigManager(ROOT / "configs" / "config.yaml").load()
     device = "cuda" if _cuda_available() else "cpu"
     # Keep one CPU copy of bundle metadata/weights; PredictionService moves its model
