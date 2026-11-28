@@ -1,22 +1,6 @@
 """Tests for authentication session lifecycle, cookie persistence, and role page registry."""
 
-import sys
-import types
-
 import pytest
-
-if "streamlit" not in sys.modules:
-    st_stub = types.ModuleType("streamlit")
-    st_stub.session_state = {}
-    st_comp_stub = types.ModuleType("streamlit.components")
-    st_comp_v1_stub = types.ModuleType("streamlit.components.v1")
-    st_comp_v1_stub.html = lambda *a, **kw: None
-    st_comp_stub.v1 = st_comp_v1_stub
-    st_stub.components = st_comp_stub
-    sys.modules["streamlit"] = st_stub
-    sys.modules["streamlit.components"] = st_comp_stub
-    sys.modules["streamlit.components.v1"] = st_comp_v1_stub
-
 import streamlit as st
 
 from skin_lesion.app.auth import (
