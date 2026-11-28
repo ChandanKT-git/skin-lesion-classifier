@@ -1,9 +1,43 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 import numpy as np
+
+Role = Literal["doctor", "ml_reviewer"]
+VALID_ROLES: Tuple[Role, ...] = ("doctor", "ml_reviewer")
+
+
+@dataclass(frozen=True)
+class UserRecord:
+    """Safe, password-hash-free representation of a registered or demo user."""
+
+    user_id: str
+    username: str
+    role: Role
+    display_name: Optional[str] = None
+    is_demo: bool = False
+    created_at: Optional[datetime] = None
+    last_login_at: Optional[datetime] = None
+
+
+@dataclass
+class CaseReview:
+    """An append-only clinical note (doctor) or model audit review (ml_reviewer)."""
+
+    review_id: int
+    prediction_id: str
+    author_user_id: str
+    author_role: Role
+    review_kind: Literal["clinical_note", "ml_review"]
+    created_at: datetime
+    author_username: Optional[str] = None
+    clinical_notes: Optional[str] = None
+    review_status: Optional[str] = None
+    reviewer_label: Optional[str] = None
+    failure_mode_tags: List[str] = field(default_factory=list)
+    failure_mode_notes: Optional[str] = None
 
 
 @dataclass
@@ -82,3 +116,11 @@ class HistoryRecord:
     probabilities: Dict[str, float]
     image_storage_key: Optional[str] = None
     retention_expires_at: Optional[datetime] = None
+    user_id: Optional[str] = None
+    owner_username: Optional[str] = None
+    blur_score: Optional[float] = None
+    config_hash: Optional[str] = None
+    latency_ms: Optional[float] = None
+    review_status: Optional[str] = None
+    reviewer_label: Optional[str] = None
+    clinical_note_preview: Optional[str] = None

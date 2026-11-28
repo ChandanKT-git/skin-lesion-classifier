@@ -28,3 +28,15 @@ class PersistenceError(SkinClassifierError):
 
 class ConfigError(SkinClassifierError):
     """Raised when configuration validation or hash verification fails."""
+
+
+class AuthenticationError(SkinClassifierError):
+    """Raised when username/password authentication fails or an account is temporarily locked."""
+
+
+class AuthorizationError(SkinClassifierError):
+    """Raised when an authenticated user attempts an action outside their role or ownership scope."""
+
+
+class DuplicateUserError(PersistenceError):
+    """Raised when registering a username that already exists (case-insensitive)."""
