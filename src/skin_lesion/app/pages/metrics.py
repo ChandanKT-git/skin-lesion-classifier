@@ -5,7 +5,8 @@ import json
 import numpy as np
 import streamlit as st
 
-from skin_lesion.app.components import render_analysis_context, section
+from skin_lesion.app.auth import require_role
+from skin_lesion.app.components import CLASS_CLINICAL_LABELS, render_analysis_context, section
 from skin_lesion.app.context import analysis_view, current_context
 from skin_lesion.app.services import (
     ROOT, artifact_signature, find_bundle, get_model_bundle, load_cv_summary, load_evaluation_report,
@@ -154,12 +155,128 @@ def _ci_bounds(value):
     return None
 
 
+def _render_doctor_evidence_summary(report, summary, bundle) -> None:
+    """Renders a clinician-oriented summary of high-risk sensitivity, specificity, and operating limits."""
+    per_recall = report.get("per_class_recall") or {}
+    recalls_ci = report.get("per_class_recall_95_ci") or {}
+    high = (report.get("high_risk_vs_benign_sensitivity_at_90_specificity") or {}).get("pooled_outer_test") or {}
+
+    section("HIGH-RISK CLINICAL SENSITIVITY SUMMARY", "Pooled 5-fold out-of-fold evaluation · 95% lesion-bootstrap CIs")
+    rows = []
+    for cls in ("mel", "bcc", "akiec"):
+        rec = per_recall.get(cls)
+        ci = _ci_bounds(recalls_ci.get(cls))
+        rows.append({
+            "High-Risk Category": CLASS_CLINICAL_LABELS.get(cls, cls.upper()),
+            "Sensitivity (Recall)": f"{rec:.1%}" if isinstance(rec, (int, float)) else "Unavailable",
+            "95% Confidence Interval": f"{ci[0]:.1%} – {ci[1]:.1%}" if ci else "Unavailable",
+            "Specificity Constraint": "≥ 80.0% per-class",
+        })
+    st.dataframe(rows, hide_index=True, use_container_width=True)
+
+    if isinstance(high.get("sensitivity"), (int, float)):
+        st.caption(
+            f"Composite high-risk vs. benign sensitivity at 90% validation specificity: "
+            f"{high['sensitivity']:.1%} (measured outer-fold specificity {high.get('specificity', 0):.1%})."
+        )
+
+    section("CLINICAL OPERATING SCOPE & LIMITATIONS")
+    st.markdown(
+        '<div class="surface-card">'
+        '<ul style="margin:0;padding-left:18px">'
+        '<li><b>Intended Use:</b> Research triage decision-support on dermatoscopic images across 7 HAM10000 categories.</li>'
+        '<li><b>Independent High-Risk Escalation:</b> Melanoma, BCC, and AKIEC trigger independent threshold alerts even when a benign lesion class ranks first.</li>'
+        '<li><b>Inconclusive Referral:</b> Predictions below the global confidence floor require direct clinician examination.</li>'
+        '<li><b>Out-of-Scope Inputs:</b> Not validated for macroscopic smartphone photos, mucosal/nail lesions, or non-dermoscopic clinical photography.</li>'
+        '</ul></div>',
+        unsafe_allow_html=True,
+    )
+    if bundle:
+        st.caption(
+            f"Active deployed checkpoint: Version `{bundle.model_version}` · Backbone `{bundle.backbone_name}` · "
+            "Detailed technical ROC/PR curves, confusion matrices, and review analytics are scoped to the ML Reviewer persona."
+        )
+
+
+def _render_reviewer_analytics_and_access_log(history_manager, users_repo) -> None:
+    if history_manager is not None:
+        section(
+            "SAVED-CASE REVIEW ANALYTICS",
+            "Adjudicated saved cases · not validated ground truth · never mixed with pooled OOF metrics",
+        )
+        try:
+            analytics = history_manager.repository.review_analytics()
+            a1, a2, a3, a4 = st.columns(4)
+            by_status = analytics.get("by_review_status") or {}
+            a1.metric("Total saved cases", str(analytics.get("total_cases", 0)))
+            a2.metric("Unreviewed", str(by_status.get("unreviewed", 0)))
+            a3.metric("Confirmed / Disagree", f"{by_status.get('confirmed', 0)} / {by_status.get('disagree', 0)}")
+            agree_rate = analytics.get("label_agreement_rate")
+            a4.metric(
+                "Reviewer vs. Top-1 agreement",
+                f"{agree_rate:.1%} (n={analytics.get('label_compared', 0)})" if agree_rate is not None else "—",
+            )
+            tag_counts = analytics.get("failure_mode_tag_counts") or {}
+            version_counts = analytics.get("by_model_version") or {}
+            tcol1, tcol2 = st.columns(2)
+            with tcol1:
+                st.caption("Failure-mode tag frequency across adjudicated cases")
+                if tag_counts:
+                    st.dataframe(
+                        [{"Failure Mode Tag": k, "Cases": v} for k, v in tag_counts.items()],
+                        hide_index=True,
+                        use_container_width=True,
+                    )
+                else:
+                    st.caption("No failure-mode tags recorded yet.")
+            with tcol2:
+                st.caption("Saved cases by model version")
+                if version_counts:
+                    st.dataframe(
+                        [{"Model Version": k, "Saved Cases": v} for k, v in version_counts.items()],
+                        hide_index=True,
+                        use_container_width=True,
+                    )
+                else:
+                    st.caption("No saved cases recorded yet.")
+        except Exception as exc:
+            st.warning(f"Review analytics could not be loaded: {exc}")
+
+    if users_repo is not None:
+        with st.expander("Workspace Authentication & Access Log (latest 200 events)", expanded=False):
+            try:
+                auth_events = users_repo.list_auth_events(limit=200)
+                if auth_events:
+                    st.dataframe(
+                        [
+                            {
+                                "Event ID": e["event_id"],
+                                "Event": e["event_type"],
+                                "Username": f"@{e['username']}" if e.get("username") else "—",
+                                "Time": e["event_at"].strftime("%Y-%m-%d %H:%M:%S UTC") if e.get("event_at") else "—",
+                                "Details": json.dumps(e["details"], sort_keys=True),
+                            }
+                            for e in auth_events
+                        ],
+                        hide_index=True,
+                        use_container_width=True,
+                    )
+                else:
+                    st.caption("No authentication events recorded yet.")
+            except Exception as exc:
+                st.warning(f"Access log is unavailable: {exc}")
+
+
 def render(history_manager=None, user=None, users_repo=None) -> None:
+    if user is not None:
+        require_role(user, "doctor", "ml_reviewer")
+    is_doctor = user is not None and user.role == "doctor"
+
     context = current_context()
     section("CURRENT ANALYSIS", "Individual result · not a dataset metric")
     render_analysis_context(context, compact=False, show_image=True)
     analysis = analysis_view(context)
-    if analysis and analysis.get("config_hash"):
+    if not is_doctor and analysis and analysis.get("config_hash"):
         with st.expander("Analysis metadata"):
             st.write({
                 "source": analysis.get("source"), "model_version": analysis.get("model_version"),
@@ -171,9 +288,21 @@ def render(history_manager=None, user=None, users_repo=None) -> None:
     if analysis and analysis.get("case_id") and history_manager is not None:
         section("CASE AUDIT EVENTS", "Persisted case activity")
         try:
-            events = history_manager.repository.list_audit_events(analysis["case_id"])
+            events = history_manager.list_audit_events(analysis["case_id"], actor=user)
             if events:
-                st.dataframe([{"Event": e["event_type"], "Time": e["event_at"], "Details": json.dumps(e["details"], sort_keys=True)} for e in events], hide_index=True, use_container_width=True)
+                st.dataframe(
+                    [
+                        {
+                            "Event": e["event_type"],
+                            "Actor": e.get("actor_username") or e.get("actor_role") or "system",
+                            "Time": e["event_at"],
+                            "Details": json.dumps(e["details"], sort_keys=True),
+                        }
+                        for e in events
+                    ],
+                    hide_index=True,
+                    use_container_width=True,
+                )
             else:
                 st.caption("No audit events are recorded for this case yet.")
         except Exception as exc:
@@ -232,13 +361,19 @@ def render(history_manager=None, user=None, users_repo=None) -> None:
     if not available:
         st.info("No top-level metrics are available in this report.")
 
-    section("DEPLOYED CHECKPOINT", "Single-fold bundle currently selected by the inference service · separate from pooled OOF")
     bundle_path = find_bundle()
     try:
         bundle = get_model_bundle(str(bundle_path)) if bundle_path else None
     except Exception as exc:
         bundle = None
-        st.warning(f"The selected bundle metadata could not be read: {exc}")
+        if not is_doctor:
+            st.warning(f"The selected bundle metadata could not be read: {exc}")
+
+    if is_doctor:
+        _render_doctor_evidence_summary(report, summary, bundle)
+        return
+
+    section("DEPLOYED CHECKPOINT", "Single-fold bundle currently selected by the inference service · separate from pooled OOF")
     if bundle:
         deployed_fold = bundle.metadata.get("deployment_fold")
         st.caption(f"Version {bundle.model_version} · fold {deployed_fold if deployed_fold is not None else 'unavailable in bundle metadata'} · backbone {bundle.backbone_name} · config `{bundle.config_hash}`")
@@ -370,3 +505,5 @@ def render(history_manager=None, user=None, users_repo=None) -> None:
     mel_ci = _ci_bounds(recalls_ci.get("mel"))
     if mel_ci:
         st.caption(f"Melanoma recall bootstrap 95% CI: {mel_ci[0]:.4f}–{mel_ci[1]:.4f} · {report.get('bootstrap_method', 'method unavailable')}")
+
+    _render_reviewer_analytics_and_access_log(history_manager, users_repo)

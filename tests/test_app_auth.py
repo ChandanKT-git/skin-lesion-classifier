@@ -185,3 +185,38 @@ def test_plain_language_takeaway_templates():
     assert "INCONCLUSIVE" in t2
     assert "Melanoma" in t2
     assert "not a certified diagnostic device" in t2.lower()
+
+
+def test_review_queue_csv_export_serializes_telemetry_without_image_data():
+    from datetime import datetime, timezone
+    from skin_lesion.app.pages.history import records_to_csv
+    from skin_lesion.dataclasses import HistoryRecord
+
+    rec = HistoryRecord(
+        prediction_id="pred_csv_1",
+        model_version="1.2.0",
+        created_at=datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc),
+        predicted_class="mel",
+        confidence=0.8123,
+        inconclusive=False,
+        risk_flags=["mel", "akiec"],
+        quality_gate_passed=True,
+        probabilities={"mel": 0.8123, "nv": 0.1877},
+        image_storage_key="secret_key.png",
+        user_id="u1",
+        owner_username="dr_alice",
+        blur_score=31.45,
+        config_hash="sha256_cfg",
+        latency_ms=412.8,
+        review_status="confirmed",
+        reviewer_label="mel",
+    )
+    csv_text = records_to_csv([rec])
+    lines = [line for line in csv_text.strip().splitlines() if line]
+    assert len(lines) == 2
+    assert "prediction_id,created_at_utc,owner_username" in lines[0]
+    assert "pred_csv_1" in lines[1]
+    assert "dr_alice" in lines[1]
+    assert "mel|akiec" in lines[1]
+    assert "confirmed" in lines[1]
+    assert "secret_key.png" not in csv_text
