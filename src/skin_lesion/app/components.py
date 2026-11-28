@@ -121,7 +121,7 @@ def render_analysis_context(context, *, compact: bool = False, show_image: bool 
     columns = st.columns([1, 1.6] if show_image and analysis.get("image") is not None else [1])
     if show_image and analysis.get("image") is not None:
         with columns[0]:
-            st.image(analysis["image"], use_container_width=True)
+            st.image(analysis["image"], width="stretch")
             st.caption(f"Case {analysis['case_id'][:12]}" if analysis.get("case_id") else "Session image · not saved")
         detail_col = columns[1]
     else:
@@ -162,4 +162,4 @@ def probability_chart(probabilities, *, height: int = 260) -> None:
         {"Probability": [float(value) for _, value in ordered]},
         index=[str(label) for label, _ in ordered],
     )
-    st.bar_chart(frame, height=height, use_container_width=True, color="#A1A1AA")
+    st.bar_chart(frame, height=height, width="stretch", color="#A1A1AA")

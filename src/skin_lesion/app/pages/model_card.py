@@ -124,7 +124,7 @@ def render(track_id: str | None = None) -> None:
         ("Training imbalance strategy", config.get("training", {}).get("imbalance_strategy") if config_matches_bundle else None),
     ]
     with st.expander("Checkpoint and configuration details", expanded=False):
-        st.dataframe([{"Field": label, "Value": _display(value)} for label, value in technical], hide_index=True, use_container_width=True)
+        st.dataframe([{"Field": label, "Value": _display(value)} for label, value in technical], hide_index=True, width="stretch")
 
     live_card = None
     class_mapping_matches = bool(report and bundle and set(report.get("class_order") or []) == set(bundle.class_order))

@@ -169,10 +169,11 @@ def main() -> None:
                 format_func=lambda tid: (
                     MODEL_TRACKS[tid].doctor_label
                     if user.role == "doctor"
-                    else MODEL_TRACKS[tid].display_name
+                    else MODEL_TRACKS[tid].short_label
                 ),
                 key=track_state_key,
                 label_visibility="collapsed",
+                help="Select the active model architecture for live image triage, OOF evaluation metrics, and Model Card inspection.",
             )
             active_track = get_track(selected_track_id)
 

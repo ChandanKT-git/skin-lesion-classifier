@@ -225,7 +225,7 @@ def _render_reviewer_telemetry(
                 "|ViT − CNN| Spread": f"{abs(pv - pc):.2%}",
                 "Fused Ensemble (0.5/0.5)": f"{float(fused_p):.2%}",
             })
-        st.dataframe(ens_rows, hide_index=True, use_container_width=True)
+        st.dataframe(ens_rows, hide_index=True, width="stretch")
 
     trace = policy.explain(
         probs=result.class_probabilities,
@@ -244,7 +244,7 @@ def _render_reviewer_telemetry(
         }
         for r in trace["rules"]
     ]
-    st.dataframe(trace_rows, hide_index=True, use_container_width=True)
+    st.dataframe(trace_rows, hide_index=True, width="stretch")
 
     section("FULL CALIBRATED PROBABILITY DISTRIBUTION", "Temperature-scaled softmax output across all 7 classes")
     prob_rows = [
@@ -260,7 +260,7 @@ def _render_reviewer_telemetry(
             sorted(result.class_probabilities.items(), key=lambda kv: float(kv[1]), reverse=True)
         )
     ]
-    st.dataframe(prob_rows, hide_index=True, use_container_width=True)
+    st.dataframe(prob_rows, hide_index=True, width="stretch")
     probability_chart(result.class_probabilities, height=220)
 
 
@@ -304,7 +304,7 @@ def _render_cross_model_comparison(payload: bytes) -> None:
                         "Latency": "—",
                     })
             if rows:
-                st.dataframe(rows, hide_index=True, use_container_width=True)
+                st.dataframe(rows, hide_index=True, width="stretch")
 
 
 def render(
@@ -327,9 +327,11 @@ def render(
             help="Preview the streamlined clinical triage layout without switching accounts or permissions.",
         )
 
-    section("IMAGE WORKSPACE", "JPEG / PNG")
+    active_track = get_track(track_id)
+    engine_title = active_track.doctor_label if (role == "doctor" or preview_as_doctor) else active_track.display_name
+    section("IMAGE WORKSPACE", f"Active engine: {engine_title}")
     st.markdown(
-        '<p class="upload-instruction">Drop a dermoscopic image to begin quality validation and analysis.</p>',
+        '<p class="upload-instruction">Drop a dermoscopic image (JPEG / PNG) to begin quality validation and analysis.</p>',
         unsafe_allow_html=True,
     )
     file = st.file_uploader(
@@ -366,7 +368,7 @@ def render(
         if sanitized is not None:
             preview = sanitized
             dimensions = sanitized.size
-        st.image(preview, use_container_width=True)
+        st.image(preview, width="stretch")
         st.caption(f"{dimensions[0]} × {dimensions[1]} px · {fmt} · {len(payload) / 1024:.0f} KB")
         _render_quality_badge_for_persona(
             passed=passed,
@@ -459,7 +461,7 @@ def render(
         submitted = st.button(
             "Save case to audit history",
             disabled=not consent or history_manager is None,
-            use_container_width=True,
+            width="stretch",
         )
         if submitted:
             try:

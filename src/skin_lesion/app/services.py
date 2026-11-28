@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 class ModelTrack:
     track_id: str
     display_name: str
+    short_label: str
     doctor_label: str
     architecture: str
     artifact_dir: str
@@ -36,7 +37,8 @@ MODEL_TRACKS: Dict[str, ModelTrack] = {
     "ensemble": ModelTrack(
         track_id="ensemble",
         display_name="ViT + CNN Ensemble · DINOv2-LoRA + ConvNeXt-Tiny (SOTA · 73.3% Acc)",
-        doctor_label="Consensus Ensemble · ViT + CNN (Recommended · Highest Sensitivity)",
+        short_label="ViT + CNN Ensemble (73.3% Acc · SOTA)",
+        doctor_label="Consensus Ensemble · ViT + CNN (Recommended)",
         architecture="0.50 × DINOv2-LoRA (r=8) + 0.50 × ConvNeXt-Tiny Late Fusion",
         artifact_dir="ensemble",
         config_file="configs/config_ensemble.yaml",
@@ -48,7 +50,8 @@ MODEL_TRACKS: Dict[str, ModelTrack] = {
     "lora": ModelTrack(
         track_id="lora",
         display_name="DINOv2-LoRA · ViT-S/14 Fine-Tuned (r=8, α=16 · 70.0% Acc)",
-        doctor_label="Fast Single-Model Triage · DINOv2-LoRA (ViT-S/14)",
+        short_label="DINOv2-LoRA · ViT-S/14 (70.0% Acc)",
+        doctor_label="Fast Single-Model · DINOv2-LoRA (ViT-S/14)",
         architecture="dinov2_vits14 + LoRA (r=8, α=16, top-4 blocks)",
         artifact_dir="lora",
         config_file="configs/config_lora.yaml",
@@ -57,6 +60,7 @@ MODEL_TRACKS: Dict[str, ModelTrack] = {
     "convnext": ModelTrack(
         track_id="convnext",
         display_name="ConvNeXt-Tiny · Modern 7×7 Depthwise CNN (69.3% Acc)",
+        short_label="ConvNeXt-Tiny · 7×7 CNN (69.3% Acc)",
         doctor_label="ConvNeXt-Tiny · Convolutional Triage Model",
         architecture="convnext_tiny (7×7 depthwise conv + LayerNorm)",
         artifact_dir="convnext",
@@ -66,6 +70,7 @@ MODEL_TRACKS: Dict[str, ModelTrack] = {
     "baseline": ModelTrack(
         track_id="baseline",
         display_name="DINOv2-S/14 Baseline · Frozen Backbone + Linear Head (65.5% Acc)",
+        short_label="DINOv2-S/14 Baseline · Frozen (65.5% Acc)",
         doctor_label="DINOv2-S/14 Baseline (Frozen Backbone Reference)",
         architecture="dinov2_vits14 (frozen backbone + 7-class linear head)",
         artifact_dir="baseline",

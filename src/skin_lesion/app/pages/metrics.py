@@ -155,7 +155,7 @@ def _plot_curves(report, key, heading, xname, yname):
         spine.set_color("#292929")
     ax.legend(frameon=False, labelcolor="#D4D4D8", ncol=4, fontsize=8)
     fig.tight_layout()
-    st.pyplot(fig, use_container_width=True)
+    st.pyplot(fig, width="stretch")
     plt.close(fig)
 
 
@@ -184,7 +184,7 @@ def _render_doctor_evidence_summary(report, summary, bundle) -> None:
             "95% Confidence Interval": f"{ci[0]:.1%} – {ci[1]:.1%}" if ci else "Unavailable",
             "Specificity Constraint": "≥ 80.0% per-class",
         })
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+    st.dataframe(rows, hide_index=True, width="stretch")
 
     if isinstance(high.get("sensitivity"), (int, float)):
         st.caption(
@@ -237,7 +237,7 @@ def _render_reviewer_analytics_and_access_log(history_manager, users_repo) -> No
                     st.dataframe(
                         [{"Failure Mode Tag": k, "Cases": v} for k, v in tag_counts.items()],
                         hide_index=True,
-                        use_container_width=True,
+                        width="stretch",
                     )
                 else:
                     st.caption("No failure-mode tags recorded yet.")
@@ -247,7 +247,7 @@ def _render_reviewer_analytics_and_access_log(history_manager, users_repo) -> No
                     st.dataframe(
                         [{"Model Version": k, "Saved Cases": v} for k, v in version_counts.items()],
                         hide_index=True,
-                        use_container_width=True,
+                        width="stretch",
                     )
                 else:
                     st.caption("No saved cases recorded yet.")
@@ -271,7 +271,7 @@ def _render_reviewer_analytics_and_access_log(history_manager, users_repo) -> No
                             for e in auth_events
                         ],
                         hide_index=True,
-                        use_container_width=True,
+                        width="stretch",
                     )
                 else:
                     st.caption("No authentication events recorded yet.")
@@ -323,7 +323,7 @@ def _render_cross_track_benchmark_table(active_track_id: Optional[str]) -> None:
             ),
         })
     if rows:
-        st.dataframe(rows, hide_index=True, use_container_width=True)
+        st.dataframe(rows, hide_index=True, width="stretch")
 
 
 def render(history_manager=None, user=None, users_repo=None, track_id: Optional[str] = None) -> None:
@@ -360,7 +360,7 @@ def render(history_manager=None, user=None, users_repo=None, track_id: Optional[
                         for e in events
                     ],
                     hide_index=True,
-                    use_container_width=True,
+                    width="stretch",
                 )
             else:
                 st.caption("No audit events are recorded for this case yet.")
@@ -445,7 +445,7 @@ def render(history_manager=None, user=None, users_repo=None, track_id: Optional[
             st.caption("Bundle-recorded selected-fold validation metrics (selection data; not an independent test estimate):")
             validation_values = [(name.replace("_", " ").title(), value) for name, value in bundle_validation.items() if isinstance(value, (int, float))]
             if validation_values:
-                st.dataframe([{"Metric": name, "Value": value} for name, value in validation_values], hide_index=True, use_container_width=True)
+                st.dataframe([{"Metric": name, "Value": value} for name, value in validation_values], hide_index=True, width="stretch")
         else:
             st.caption("No selected-fold validation metrics are embedded in this bundle.")
         report_config_hash = report_meta.get("config_hash")
@@ -483,7 +483,7 @@ def render(history_manager=None, user=None, users_repo=None, track_id: Optional[
             st.warning("The saved normalized matrix does not match its raw counts. This view uses percentages recomputed from the validated raw matrix.")
         st.plotly_chart(
             _confusion_heatmap(raw_counts, row_percent, normalized),
-            use_container_width=True, key="oof_confusion_heatmap",
+            width="stretch", key="oof_confusion_heatmap",
             config={"displayModeBar": False, "responsive": True},
         )
         st.caption("Blue intensity encodes count or row percentage. The outlined diagonal emphasizes correct classifications; labels and hover details retain exact values.")
@@ -520,7 +520,7 @@ def render(history_manager=None, user=None, users_repo=None, track_id: Optional[
             "Specificity": specificity.get(cls), "F1": per_f1.get(cls), "Support": support.get(cls),
         })
     if rows:
-        st.dataframe(rows, hide_index=True, use_container_width=True)
+        st.dataframe(rows, hide_index=True, width="stretch")
     else:
         st.info("Per-class rows require a class_order in the evaluation report.")
 
@@ -544,7 +544,7 @@ def render(history_manager=None, user=None, users_repo=None, track_id: Optional[
         for spine in ax.spines.values():
             spine.set_color("#292929")
         fig.tight_layout()
-        st.pyplot(fig, use_container_width=False)
+        st.pyplot(fig, width="content")
         plt.close(fig)
         st.caption("Only aggregate ECE is included; confidence-bin data for a reliability diagram is not in this artifact.")
     else:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 from datetime import datetime, time, timezone
+from html import escape
 import io
 import json
 from typing import Any, List, Optional, Sequence
@@ -117,7 +118,7 @@ def _render_audit_trail(manager: HistoryManager, prediction_id: str, user: Optio
                     "Time": e["event_at"].strftime("%Y-%m-%d %H:%M:%S UTC") if e.get("event_at") else "—",
                     "Details": json.dumps(e["details"], sort_keys=True),
                 })
-            st.dataframe(rows, hide_index=True, use_container_width=True)
+            st.dataframe(rows, hide_index=True, width="stretch")
         else:
             st.caption("No audit events are recorded for this case yet.")
 
@@ -246,7 +247,7 @@ def _render_my_cases(manager: HistoryManager, user: Optional[UserRecord]) -> Non
             "Clinical Note": note_snippet or "—",
             "Expires": record.retention_expires_at.strftime("%Y-%m-%d") if record.retention_expires_at else "—",
         })
-    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.dataframe(table, hide_index=True, width="stretch")
 
     choices = {
         f"{r.created_at:%Y-%m-%d %H:%M} · {r.predicted_class} · {r.prediction_id[:10]}": r
@@ -270,11 +271,12 @@ def _render_my_cases(manager: HistoryManager, user: Optional[UserRecord]) -> Non
     if notes:
         for n in notes:
             ts = n.created_at.strftime("%Y-%m-%d %H:%M UTC") if n.created_at else "—"
-            author = n.author_username or "doctor"
+            author = escape(n.author_username or "doctor")
+            safe_note = escape(n.clinical_notes or "").replace("\n", "<br>")
             st.markdown(
                 f'<div class="surface-card" style="margin-bottom:6px">'
-                f'<div class="doc-meta">@{author} · {ts}</div>'
-                f'<div style="margin-top:4px">{n.clinical_notes}</div></div>',
+                f'<div class="doc-meta">@{author} · {escape(ts)}</div>'
+                f'<div style="margin-top:4px">{safe_note}</div></div>',
                 unsafe_allow_html=True,
             )
     else:
@@ -456,7 +458,7 @@ def _render_review_queue(manager: HistoryManager, user: UserRecord) -> None:
             data=records_to_csv(all_matching),
             file_name="dermaai_review_queue.csv",
             mime="text/csv",
-            use_container_width=True,
+            width="stretch",
         )
 
     if not records:
@@ -482,7 +484,7 @@ def _render_review_queue(manager: HistoryManager, user: UserRecord) -> None:
             "Model": record.model_version,
             "Config": (record.config_hash[:10] + "…") if record.config_hash else "—",
         })
-    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.dataframe(table, hide_index=True, width="stretch")
 
     choices = {
         f"[{r.review_status or 'unreviewed'}] {r.created_at:%Y-%m-%d %H:%M} · "
@@ -514,10 +516,11 @@ def _render_review_queue(manager: HistoryManager, user: UserRecord) -> None:
         if clinical_notes:
             for n in clinical_notes:
                 ts = n.created_at.strftime("%Y-%m-%d %H:%M UTC") if n.created_at else "—"
+                safe_note = escape(n.clinical_notes or "").replace("\n", "<br>")
                 st.markdown(
                     f'<div class="surface-card" style="margin-bottom:6px">'
-                    f'<div class="doc-meta">@{n.author_username or "doctor"} · {ts}</div>'
-                    f'<div style="margin-top:4px">{n.clinical_notes}</div></div>',
+                    f'<div class="doc-meta">@{escape(n.author_username or "doctor")} · {escape(ts)}</div>'
+                    f'<div style="margin-top:4px">{safe_note}</div></div>',
                     unsafe_allow_html=True,
                 )
         else:
@@ -527,13 +530,14 @@ def _render_review_queue(manager: HistoryManager, user: UserRecord) -> None:
         if ml_reviews:
             for mr in reversed(ml_reviews):
                 ts = mr.created_at.strftime("%Y-%m-%d %H:%M UTC") if mr.created_at else "—"
-                tags = ", ".join(mr.failure_mode_tags) if mr.failure_mode_tags else "none"
+                tags = escape(", ".join(mr.failure_mode_tags) if mr.failure_mode_tags else "none")
+                safe_fnotes = escape(mr.failure_mode_notes or "").replace("\n", "<br>")
                 st.markdown(
                     f'<div class="telemetry-card" style="margin-bottom:6px">'
-                    f'<div class="doc-meta">@{mr.author_username or "reviewer"} · {ts} · '
-                    f'status=<b>{mr.review_status}</b> · label=<b>{mr.reviewer_label or "—"}</b></div>'
+                    f'<div class="doc-meta">@{escape(mr.author_username or "reviewer")} · {escape(ts)} · '
+                    f'status=<b>{escape(str(mr.review_status))}</b> · label=<b>{escape(str(mr.reviewer_label or "—"))}</b></div>'
                     f'<div class="doc-meta">Tags: {tags}</div>'
-                    f'<div style="margin-top:4px">{mr.failure_mode_notes or ""}</div></div>',
+                    f'<div style="margin-top:4px">{safe_fnotes}</div></div>',
                     unsafe_allow_html=True,
                 )
         else:
@@ -575,7 +579,7 @@ def _render_review_queue(manager: HistoryManager, user: UserRecord) -> None:
                 max_chars=4000,
                 placeholder="Document calibration error, hair/ruler artifact, or reason for disagreement…",
             )
-            submit_review_btn = st.form_submit_button("Submit ML audit review", use_container_width=True)
+            submit_review_btn = st.form_submit_button("Submit ML audit review", width="stretch")
         if submit_review_btn:
             try:
                 manager.submit_review(

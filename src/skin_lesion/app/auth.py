@@ -254,7 +254,7 @@ def render_auth_gate(
                 '</div>',
                 unsafe_allow_html=True,
             )
-            if st.button("Enter as Demo Doctor", key="auth_demo_doctor_btn", use_container_width=True):
+            if st.button("Enter as Demo Doctor", key="auth_demo_doctor_btn", width="stretch"):
                 user = users_repo.login_demo("doctor")
                 sign_in(user, users_repo, cfg)
         with dcol2:
@@ -266,7 +266,7 @@ def render_auth_gate(
                 '</div>',
                 unsafe_allow_html=True,
             )
-            if st.button("Enter as Demo ML Reviewer", key="auth_demo_reviewer_btn", use_container_width=True):
+            if st.button("Enter as Demo ML Reviewer", key="auth_demo_reviewer_btn", width="stretch"):
                 user = users_repo.login_demo("ml_reviewer")
                 sign_in(user, users_repo, cfg)
         st.caption(
@@ -280,7 +280,7 @@ def render_auth_gate(
         with st.form("derma_login_form", clear_on_submit=False):
             login_username = st.text_input("Username", placeholder="e.g. dr.smith", key="auth_login_username")
             login_password = st.text_input("Password", type="password", key="auth_login_password")
-            login_submitted = st.form_submit_button("Sign in", use_container_width=True)
+            login_submitted = st.form_submit_button("Sign in", width="stretch")
         if login_submitted:
             try:
                 user = users_repo.authenticate(login_username, login_password)
@@ -321,7 +321,7 @@ def render_auth_gate(
                     type="password",
                     key="auth_reg_password_confirm",
                 )
-                reg_submitted = st.form_submit_button("Create account & sign in", use_container_width=True)
+                reg_submitted = st.form_submit_button("Create account & sign in", width="stretch")
             if reg_submitted:
                 if reg_password != reg_confirm:
                     st.error("Passwords do not match.")
@@ -359,5 +359,5 @@ def render_sidebar_user_card(
         f'</div>',
         unsafe_allow_html=True,
     )
-    if st.button("Sign out", key="sidebar_sign_out_btn", use_container_width=True):
+    if st.button("Sign out", key="sidebar_sign_out_btn", width="stretch"):
         sign_out(users_repo, auth_cfg)
