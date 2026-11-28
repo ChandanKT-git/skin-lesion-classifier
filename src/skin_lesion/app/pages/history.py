@@ -13,7 +13,12 @@ import streamlit as st
 from skin_lesion.app.auth import require_role
 from skin_lesion.app.components import render_analysis_context, section
 from skin_lesion.app.context import clear_context_if_case, set_history_context
-from skin_lesion.dataclasses import HistoryRecord, UserRecord
+from skin_lesion.app.pages.upload import (
+    _render_doctor_visual_rag_atlas,
+    _render_reviewer_visual_rag_inspector,
+)
+from skin_lesion.app.services import extract_dinov2_query_embedding
+from skin_lesion.dataclasses import HistoryRecord, PredictionResult, UserRecord
 from skin_lesion.persistence.history import HistoryManager
 from skin_lesion.persistence.repository import VALID_REVIEW_STATUSES, VALID_REVIEWER_LABELS
 
@@ -264,7 +269,23 @@ def _render_my_cases(manager: HistoryManager, user: Optional[UserRecord]) -> Non
         f"Case ID · {record.prediction_id} · Created {record.created_at:%Y-%m-%d %H:%M UTC} · "
         f"Retention expires {record.retention_expires_at:%Y-%m-%d UTC}"
     )
-    render_analysis_context(st.session_state.get("derma_analysis"), compact=False, show_image=True)
+    active_ctx = st.session_state.get("derma_analysis")
+    render_analysis_context(active_ctx, compact=False, show_image=True)
+    case_img = active_ctx.get("image") if isinstance(active_ctx, dict) else None
+    if case_img is not None:
+        pseudo_res = PredictionResult(
+            predicted_class=record.predicted_class,
+            confidence=record.confidence,
+            class_probabilities=dict(record.probabilities),
+            is_inconclusive=record.inconclusive,
+            risk_flags=list(record.risk_flags),
+            model_version=record.model_version,
+            config_hash=record.config_hash or "",
+            quality_gate_passed=record.quality_gate_passed,
+            blur_score=record.blur_score or 0.0,
+        )
+        emb = extract_dinov2_query_embedding(case_img)
+        _render_doctor_visual_rag_atlas(pseudo_res, emb)
 
     section("CLINICAL NOTES", "Append-only clinical observations · predictions are never modified")
     notes = manager.list_reviews(record.prediction_id, actor=user)
@@ -504,7 +525,23 @@ def _render_review_queue(manager: HistoryManager, user: UserRecord) -> None:
         f"Blur {f'{record.blur_score:.2f}' if record.blur_score is not None else 'unavailable'} · "
         f"Latency {f'{record.latency_ms:.1f} ms' if record.latency_ms is not None else 'unavailable'}"
     )
-    render_analysis_context(st.session_state.get("derma_analysis"), compact=False, show_image=True)
+    active_ctx = st.session_state.get("derma_analysis")
+    render_analysis_context(active_ctx, compact=False, show_image=True)
+    case_img = active_ctx.get("image") if isinstance(active_ctx, dict) else None
+    if case_img is not None:
+        pseudo_res = PredictionResult(
+            predicted_class=record.predicted_class,
+            confidence=record.confidence,
+            class_probabilities=dict(record.probabilities),
+            is_inconclusive=record.inconclusive,
+            risk_flags=list(record.risk_flags),
+            model_version=record.model_version,
+            config_hash=record.config_hash or "",
+            quality_gate_passed=record.quality_gate_passed,
+            blur_score=record.blur_score or 0.0,
+        )
+        emb = extract_dinov2_query_embedding(case_img)
+        _render_reviewer_visual_rag_inspector(pseudo_res, emb)
 
     all_reviews = manager.list_reviews(record.prediction_id, actor=user)
     clinical_notes = [rv for rv in all_reviews if rv.review_kind == "clinical_note"]

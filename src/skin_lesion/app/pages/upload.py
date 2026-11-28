@@ -533,14 +533,74 @@ def render(
         if active:
             section("ACTIVE SESSION ANALYSIS", "Shared context · no inference rerun")
             render_analysis_context(active, compact=False, show_image=True)
-        return
-    payload = file.getvalue()
+            active_view = analysis_view(active)
+            active_img = active.get("image")
+            if active_view and active_img is not None:
+                pseudo_res = PredictionResult(
+                    predicted_class=str(active_view["predicted_class"]),
+                    confidence=float(active_view["confidence"]),
+                    class_probabilities=dict(active_view["probabilities"]),
+                    is_inconclusive=bool(active_view["inconclusive"]),
+                    risk_flags=list(active_view["risk_flags"]),
+                    model_version=str(active_view.get("model_version") or ""),
+                    config_hash=str(active_view.get("config_hash") or ""),
+                    quality_gate_passed=bool(active_view.get("quality_gate_passed", True)),
+                    blur_score=float(active_view.get("blur_score") or 0.0),
+                )
+                emb = extract_dinov2_query_embedding(active_img, active_service=service)
+                if is_reviewer and not preview_as_doctor:
+                    _render_reviewer_visual_rag_inspector(pseudo_res, emb)
+                else:
+                    _render_doctor_visual_rag_atlas(pseudo_res, emb)
+        else:
+            rag_idx = get_visual_rag_index()
+            if rag_idx is not None and len(rag_idx.image_ids) > 0:
+                with st.expander("Quick-Load a Sample Dermoscopic Case from HAM10000 (Instant Triage & Visual RAG Demo)", expanded=True):
+                    sample_choices = []
+                    seen_cls = set()
+                    for idx_i in range(len(rag_idx.image_ids)):
+                        c = str(rag_idx.dx[idx_i])
+                        if c not in seen_cls:
+                            img_id = str(rag_idx.image_ids[idx_i])
+                            p = rag_idx.resolve_image_path(img_id)
+                            if p is not None:
+                                seen_cls.add(c)
+                                sample_choices.append((f"{img_id} · Ground Truth: {CLASS_CLINICAL_LABELS.get(c, c)}", p))
+                    if sample_choices:
+                        sc1, sc2 = st.columns([3, 1])
+                        sel_sample = sc1.selectbox(
+                            "Select a reference dermoscopic image",
+                            options=sample_choices,
+                            format_func=lambda item: item[0],
+                            key="quick_sample_select",
+                            label_visibility="collapsed",
+                        )
+                        if sc2.button("Analyze sample", key="quick_sample_btn", width="stretch"):
+                            st.session_state["derma_quick_sample_path"] = str(sel_sample[1])
+                            st.rerun()
+        if not st.session_state.get("derma_quick_sample_path"):
+            return
+
+    if file is not None:
+        st.session_state.pop("derma_quick_sample_path", None)
+        payload = file.getvalue()
+        file_fmt_hint = file.type or "image"
+    else:
+        sample_p = st.session_state.get("derma_quick_sample_path")
+        from pathlib import Path
+        p_obj = Path(sample_p)
+        if not p_obj.is_file():
+            st.session_state.pop("derma_quick_sample_path", None)
+            return
+        payload = p_obj.read_bytes()
+        file_fmt_hint = "JPEG"
+        st.caption(f"Analyzing quick-loaded HAM10000 sample: `{p_obj.name}`")
     digest = hashlib.sha256(payload).hexdigest()
     try:
         with Image.open(io.BytesIO(payload)) as opened:
             opened.load()
             preview = opened.convert("RGB")
-            dimensions, fmt = opened.size, (opened.format or file.type or "image").upper()
+            dimensions, fmt = opened.size, (opened.format or file_fmt_hint or "image").upper()
     except Exception:
         st.error("This file could not be decoded as a supported image.")
         return

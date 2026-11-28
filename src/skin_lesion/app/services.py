@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -121,6 +122,13 @@ def get_persistence() -> PersistenceServices:
     services = build_persistence(cfg["persistence"], cfg.get("auth"), ROOT)
     services.history.run_retention_cleanup()
     services.users.purge_expired_sessions()
+    if services.auth_config.get("demo_accounts_enabled", True) and not os.environ.get("DERMAAI_DB_PATH"):
+        try:
+            from scripts.seed_demo_data import seed_demo_cases_if_empty
+
+            seed_demo_cases_if_empty(services)
+        except Exception:
+            pass
     return services
 
 
