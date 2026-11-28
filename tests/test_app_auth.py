@@ -289,3 +289,46 @@ def test_model_track_catalog_and_ensemble_prediction_service():
     assert ens_service.last_member_breakdown is not None
     assert ens_service.last_member_breakdown["top1_agreement"] is False
     assert ens_service.last_member_breakdown["js_divergence_bits"] > 0.0
+
+
+def test_full_streamlit_apptest_walkthrough_across_personas_pages_and_tracks(tmp_path, monkeypatch):
+    """Drives the actual Streamlit UI end-to-end across every persona, page, and model track."""
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+
+    # Restore real Streamlit rerun/stop/error for full AppTest execution
+    monkeypatch.undo()
+    monkeypatch.setenv("DERMAAI_DB_PATH", str(tmp_path / "apptest_e2e.db"))
+    app_script = Path(__file__).resolve().parents[1] / "src" / "skin_lesion" / "app" / "streamlit_app.py"
+    at = AppTest.from_file(str(app_script), default_timeout=30)
+    at.run()
+    assert len(at.exception) == 0, [e.message for e in at.exception]
+
+    # 1. Enter as Demo Doctor and walk every doctor page and clinical engine track
+    doc_btn = next(b for b in at.button if "Demo Doctor" in b.label)
+    doc_btn.click().run()
+    assert len(at.exception) == 0, [e.message for e in at.exception]
+
+    for track_id in ("ensemble", "lora"):
+        at.sidebar.selectbox[0].select(track_id).run()
+        assert len(at.exception) == 0, (track_id, [e.message for e in at.exception])
+        for page_id in ("triage", "cases", "evidence", "model_card"):
+            at.sidebar.radio[0].set_value(page_id).run()
+            assert len(at.exception) == 0, ("doctor", track_id, page_id, [e.message for e in at.exception])
+
+    # 2. Sign out and enter as Demo ML Reviewer
+    sign_out_btn = next(b for b in at.button if "Sign out" in b.label)
+    sign_out_btn.click().run()
+    assert len(at.exception) == 0, [e.message for e in at.exception]
+
+    rev_btn = next(b for b in at.button if "Demo ML Reviewer" in b.label)
+    rev_btn.click().run()
+    assert len(at.exception) == 0, [e.message for e in at.exception]
+
+    # 3. Walk all 4 model tracks across all 4 ML Reviewer pages
+    for track_id in ("ensemble", "lora", "convnext", "baseline"):
+        at.sidebar.selectbox[0].select(track_id).run()
+        assert len(at.exception) == 0, (track_id, [e.message for e in at.exception])
+        for page_id in ("triage", "cases", "evidence", "model_card"):
+            at.sidebar.radio[0].set_value(page_id).run()
+            assert len(at.exception) == 0, ("ml_reviewer", track_id, page_id, [e.message for e in at.exception])
