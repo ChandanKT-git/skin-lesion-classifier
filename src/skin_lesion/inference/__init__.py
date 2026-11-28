@@ -1,4 +1,4 @@
-__all__ = ["QualityGate", "DecisionPolicy", "PredictionService"]
+__all__ = ["QualityGate", "DecisionPolicy", "PredictionService", "VisualRAGIndex"]
 
 
 def __getattr__(name: str):
@@ -11,4 +11,7 @@ def __getattr__(name: str):
     if name == "PredictionService":
         from .prediction_service import PredictionService
         return PredictionService
+    if name == "VisualRAGIndex":
+        from .visual_rag import VisualRAGIndex
+        return VisualRAGIndex
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

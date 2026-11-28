@@ -1,8 +1,8 @@
 # Skin Lesion Classifier — DINOv2 Implementation Plan (Revised)
 
-**Document Version:** 1.4.0 (Adds Phase 9: Dual Personas, Authentication & Role-Scoped Audit — planned)  
-**Audit Date:** 2026-11-28 (Phases 0–8 audited 2026-11-24 at `49e0c35`)  
-**Git Revision:** `b1d587c` (`main`)  
+**Document Version:** 1.5.0 (Adds Phase 10: Visual RAG Atlas & Persona-Tailored Nearest-Neighbor Retrieval)  
+**Audit Date:** 2026-11-28 (Phases 0–8 audited 2026-11-24 at `49e0c35`; Phase 9 completed 2026-11-28)  
+**Git Revision:** `d0a6e2e` (`main`)  
 **Primary Backbone:** Pretrained DINOv2 Vision Transformer (`dinov2_vits14`, 384-dim, 14×14 patch size) + 7-class linear head  
 **Extended Backbones & Ensembles:** DINOv2-LoRA (`r=8, alpha=16`), ConvNeXt-Tiny (Stage 3 + Head fine-tuned), ViT + CNN Late Fusion Ensemble  
 **Dataset:** HAM10000 (10,015 dermatoscopic images, 7 classes)  
@@ -21,8 +21,8 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 | **Deployment Checkpoint** | Best fold model with its own calibration (§13) | Median OOF-performance fold (§2.5) | **Reconciled:** Served bundle is the top fold selected by inner-validation criterion (max high-risk recall at specificity $\ge 0.80$). Model card explicitly distinguishes single-fold bundle from pooled 5-fold CV metrics. |
 | **Data Persistence & Privacy** | UC-02 implies automatic storage after inference | Strict opt-in consent only (§1.6, §3.8) | **Follows SDD:** Strict opt-in user consent. Uploads and predictions remain in memory by default; stored only when user explicitly toggles consent. |
 | **High-Risk Specificity** | Point estimates at $\ge 80\%$ specificity (§9) | Sensitivity targets listed without explicit per-class formula (§3.7) | **Follows PRD & SDD:** Threshold search explicitly enforces a hard constraint of per-class specificity $\ge 0.80$. |
-| **Users, Roles & Authentication** | Not specified (single anonymous user) | Not specified | **Phase 9 Extension:** Two personas (`doctor`, `ml_reviewer`) with username/password + 1-click demo sign-in, implemented **entirely inside Streamlit + SQLite**. No FastAPI, Next.js, OAuth/OIDC, or external auth server. Password hashing uses stdlib `hashlib.pbkdf2_hmac` (no new dependency). |
-| **Phase 9 Scope Boundary** | — | — | **Explicitly out of scope:** Visual RAG / FAISS retrieval, VLM/LLM multimodal copilot, longitudinal multi-visit lesion tracking. Plain-language takeaways are deterministic templates, not generated text. |
+| **Users, Roles & Authentication** | Not specified (single anonymous user) | Not specified | **Phase 9 Extension:** Two personas (`doctor`, `ml_reviewer`) with username/password + 1-click demo sign-in and revocable cookie sessions, implemented **entirely inside Streamlit + SQLite**. |
+| **Visual RAG & Reference Atlas** | Not specified | Optional interpretability extension | **Phase 10 Extension:** Cosine similarity retrieval over L2-normalized 384-d `DINOv2-LoRA` embeddings (`DINOv2Classifier.extract_features`) with strict **`lesion_id` deduplication** and persona-tailored views (Doctor Reference Atlas vs. ML Reviewer Embedding Neighborhood & OOF Counterfactual Inspector). |
 
 ---
 
@@ -545,6 +545,42 @@ flowchart TD
 
 ---
 
+### Phase 10: Visual RAG Atlas & Persona-Tailored Nearest-Neighbor Retrieval (In Progress)
+
+**Goal:** Pair every prediction with an instant, transparent **Visual RAG (Retrieval-Augmented Generation / Reference Atlas)** lookup over 384-dimensional L2-normalized **DINOv2-LoRA** embeddings (`DINOv2Classifier.extract_features`), strictly deduplicated by `lesion_id` and tailored to each persona.
+
+#### Step 10.1 — Visual RAG Engine & Lesion-Deduplicated Cosine Index (`src/skin_lesion/inference/visual_rag.py`)
+- **Vector Index Format (`artifacts/rag/ham10000_rag_index.npz`):**
+  - Compact NumPy `.npz` archive storing L2-normalized `float32` embeddings ($N \times 384$), `image_id`, `lesion_id`, `dx` (ground-truth label), `dx_type` (confirmation method: `histo`, `follow_up`, `consensus`, `confocal`), `age`, `sex`, `localization`, `oof_predicted_class`, `oof_confidence`, and `oof_fold`.
+  - Exact inner-product (`embeddings @ query_vec`) search over up to 10,015 384-d vectors takes **<1 ms** in NumPy without external C++ vector-DB dependencies.
+- **Best-Practice Retrieval Rules (`VisualRAGIndex.query()`):**
+  - **Strict `lesion_id` Deduplication:** HAM10000 contains multiple serial photos of the same lesion. Retrieval retains only the highest-similarity image per unique `lesion_id` so the Top-$K$ gallery never shows duplicate views of one patient lesion.
+  - **Self-Match Suppression:** If a user uploads a HAM10000 test image itself (cosine similarity $> 0.9995$), an optional `exclude_exact_match=True` filter skips the identical image ID or flags it as an exact archive match.
+  - **Counterfactual / Contrastive Lookup:** Alongside overall Top-$K$ neighbors, `query()` computes the **nearest neighbor from the top competing / high-risk differential class** ($c \neq \hat{y}$) so reviewers can inspect boundary ambiguity (`mel` vs. `nv`).
+  - **Neighborhood Consensus Summary (`RAGQueryResult`):** Computes similarity-weighted class vote distribution across Top-$K$ neighbors, agreement with the classifier's top-1 prediction (`agreement_ratio`), mean cosine similarity, and an **Out-of-Distribution (OOD) / Low-Density Warning** if $\max_i \cos(q, e_i) < 0.55$.
+
+#### Step 10.2 — Index Builder CLI & Automatic Stratified Bootstrap (`scripts/build_rag_index.py`)
+- CLI script `scripts/build_rag_index.py` supporting `--limit-per-class` (fast stratified index, e.g., 50–100 unique lesions per class = 350–700 images) or `--full` (all 10,015 HAM10000 images), joining `data/HAM10000/HAM10000_metadata.csv` with `artifacts/lora/reports/oof_predictions.parquet` so every indexed neighbor carries both ground-truth pathology and held-out OOF model behavior.
+- Resolves and thumbnails or loads original dermoscopic images on demand from `data/HAM10000/images_part1` & `images_part2`.
+
+#### Step 10.3 — Feature Embedding Extraction in `PredictionService` & `EnsemblePredictionService`
+- Update `PredictionService.predict()` and `EnsemblePredictionService.predict()` to extract the 384-d L2-normalized DINOv2 feature vector during the forward pass and store it on `service.last_embedding` (zero extra forward pass required).
+
+#### Step 10.4 — Persona-Differentiated Visual RAG UI (`src/skin_lesion/app/pages/upload.py`)
+- **Recommended Persona Differentiation:**
+  - **Doctor Persona — *"Similar Reference Cases (HAM10000 Clinical Atlas)"*:**
+    - Displays **Top-3 distinct reference lesions** (`lesion_id`-deduplicated) with dermoscopic thumbnails, **Ground-Truth Diagnosis** (`Melanoma`, `Melanocytic nevus`, etc.), **Confirmation Method Badge** (`Histopathology confirmed`, `Follow-up`, `Expert consensus`), **Patient & Anatomical Metadata** (`Age · Sex · Localization`, e.g., `55y · male · back`), and a qualitative similarity badge (`High visual match · 89%`).
+    - Shows a concise **Atlas Consensus Banner**: e.g., *"3 of 3 visually similar reference lesions were confirmed as Melanocytic nevus (consistent with primary triage category)"* or an amber divergence advisory when any retrieved neighbor is a confirmed high-risk malignancy (`mel`, `bcc`, `akiec`).
+  - **ML Reviewer Persona — *"Embedding Space Neighborhood & Counterfactual Inspector"*:**
+    - Interactive controls for $K \in \{3, 5, 8\}$ and class filter (`All classes` or specific class).
+    - Full telemetry cards & table: exact **Cosine Similarity** (`0.9142`), **L2 Distance**, `image_id`, `lesion_id`, `dx` (ground truth) vs. **`oof_predicted_class` (`oof_confidence`)** and `oof_fold`, highlighting whether the model got that historical neighbor right or wrong during 5-fold CV (**Neighbor Error Correlation**).
+    - **Contrastive / Counterfactual Neighbor Card:** Automatically surfaces the closest neighbor from the top competing / high-risk class so reviewers can visually compare why the query landed on one side of the decision boundary.
+
+#### Step 10.5 — Visual RAG Verification Suite (`tests/test_visual_rag.py`)
+- Unit and integration tests covering L2 normalization, exact cosine ranking, strict `lesion_id` deduplication, counterfactual different-class neighbor lookup, neighborhood consensus & OOD detection, and `AppTest` verification for both personas.
+
+---
+
 ## 3. Progress Audit Summary
 
 **Audit Date:** 2026-11-24 | **Revision:** `49e0c35` (`main`)
@@ -602,11 +638,16 @@ flowchart TD
 | **9.10** | Tests & Verification | ✅ Complete | Hashing, users, cookie sessions, FKs, scoping, v1→v2 migration, auth & E2E flows (93 tests passing) |
 | **9.11** | Documentation | ✅ Complete | README, `docs/auth_and_roles.md`, usability scripts, schema notes |
 | **9.12** | Open Decisions Sign-off (tasks.md Task 9.0) | ✅ Complete | D1–D6 signed off (fresh DB purge for D2; cookie-backed sessions for D6; recommended defaults for D1, D3, D4, D5) |
+| **10.1** | Visual RAG Engine & Lesion-Deduplicated Index | ✅ Complete | `VisualRAGIndex`, L2 cosine search, `lesion_id` dedup, counterfactual lookup, OOD density check |
+| **10.2** | HAM10000 RAG Index Builder & OOF Join | ✅ Complete | `scripts/build_rag_index.py` joining HAM10000 metadata + OOF predictions into `artifacts/rag/ham10000_rag_index.npz` |
+| **10.3** | Live Embedding Capture in Prediction Services | ✅ Complete | Zero-overhead 384-d DINOv2 feature extraction in `PredictionService` & `EnsemblePredictionService` |
+| **10.4** | Persona-Differentiated Visual RAG UI | ✅ Complete | Doctor Reference Atlas (Top-3 + histo/site metadata) vs. ML Reviewer Embedding & Counterfactual Inspector |
+| **10.5** | Visual RAG Unit & AppTest Verification | ✅ Complete | `tests/test_visual_rag.py` testing dedup, cosine math, counterfactuals, and UI integration |
 
 ---
 
 ## 4. Summary
 
-- **Total Steps:** 50
-- **Completed:** 50 (100.0%)
+- **Total Steps:** 55
+- **Completed:** 55 (100.0%)
 - **Pending / In Progress:** 0 (0.0%)

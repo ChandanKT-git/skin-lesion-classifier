@@ -51,6 +51,7 @@ class PredictionService:
         self.preprocessor = self.model_bundle.create_preprocessor()
         self.scaler = TemperatureScaler(temperature=self.model_bundle.temperature)
         self.decision_policy = DecisionPolicy()
+        self.last_embedding: Optional[np.ndarray] = None
 
     def _resolve_image_bytes(self, image_input: ImageInput) -> bytes:
         """Converts supported image inputs into standard byte buffer."""
@@ -111,9 +112,15 @@ class PredictionService:
         tensor = self.preprocessor.inference_transform(sanitized_image)
         tensor = tensor.unsqueeze(0).to(self.device)
 
-        # 3. Model forward pass
+        # 3. Model forward pass (extract pre-head embedding when supported so Visual RAG uses zero extra forward passes)
         with torch.no_grad():
-            logits = self.model(tensor)
+            if hasattr(self.model, "extract_features") and hasattr(self.model, "head") and self.model.head is not None:
+                features = self.model.extract_features(tensor)
+                self.last_embedding = features.detach().squeeze(0).cpu().numpy().astype(np.float32)
+                logits = self.model.head(features)
+            else:
+                self.last_embedding = None
+                logits = self.model(tensor)
 
         if logits.dim() != 2 or logits.size(0) != 1 or logits.size(1) != len(self.model_bundle.class_order):
             raise InferenceError(

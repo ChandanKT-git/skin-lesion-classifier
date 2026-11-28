@@ -21,8 +21,10 @@ from skin_lesion.app.context import analysis_view, current_context, set_upload_c
 from skin_lesion.app.services import (
     MODEL_TRACKS,
     REVIEWER_TRACK_IDS,
+    extract_dinov2_query_embedding,
     get_prediction_service,
     get_track,
+    get_visual_rag_index,
     is_track_bundle_available,
 )
 from skin_lesion.dataclasses import PredictionResult, UserRecord
@@ -307,6 +309,189 @@ def _render_cross_model_comparison(payload: bytes) -> None:
                 st.dataframe(rows, hide_index=True, width="stretch")
 
 
+def _format_patient_site(neighbor: Any) -> str:
+    tokens = []
+    if neighbor.age is not None:
+        tokens.append(f"{int(round(neighbor.age))}y")
+    if neighbor.sex and neighbor.sex.lower() != "unknown":
+        tokens.append(neighbor.sex)
+    if neighbor.localization and neighbor.localization.lower() != "unknown":
+        tokens.append(neighbor.localization)
+    return " · ".join(tokens) if tokens else "Anatomical metadata unavailable"
+
+
+def _render_doctor_visual_rag_atlas(result: PredictionResult, query_embedding: Any) -> None:
+    rag_index = get_visual_rag_index()
+    if rag_index is None or query_embedding is None:
+        return
+    try:
+        rag_res = rag_index.query(
+            query_embedding=query_embedding,
+            predicted_class=result.predicted_class,
+            class_probabilities=result.class_probabilities,
+            k=3,
+            deduplicate_lesions=True,
+            exclude_exact_self_match=True,
+        )
+    except Exception:
+        return
+    if not rag_res.neighbors:
+        return
+
+    section(
+        "SIMILAR REFERENCE CASES (HAM10000 CLINICAL ATLAS)",
+        "Top-3 distinct reference lesions by DINOv2 visual similarity · deduplicated by lesion_id",
+    )
+
+    if rag_res.is_ood_low_density:
+        st.markdown(
+            '<div class="amber-box"><strong>Low visual similarity to reference atlas</strong> · '
+            f'closest HAM10000 match is only {rag_res.top_similarity:.0%}. '
+            'The uploaded lesion may represent an atypical presentation or acquisition artifact.</div>',
+            unsafe_allow_html=True,
+        )
+    elif rag_res.has_high_risk_neighbor and result.predicted_class not in ("mel", "bcc", "akiec"):
+        hr_names = ", ".join(RISK_LABELS.get(c, c.upper()) for c in rag_res.high_risk_neighbor_classes)
+        st.markdown(
+            f'<div class="amber-box"><strong>Atlas divergence advisory</strong> · '
+            f'one or more visually similar reference lesions were confirmed as <b>{html.escape(hr_names)}</b>. '
+            'Inspect the comparative dermoscopy features below carefully.</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        pred_label = CLASS_CLINICAL_LABELS.get(result.predicted_class, result.predicted_class.upper())
+        st.caption(
+            f"Atlas consensus: {rag_res.agreement_count} of {len(rag_res.neighbors)} visually similar reference "
+            f"lesions share the primary category ({pred_label})."
+        )
+
+    cols = st.columns(len(rag_res.neighbors))
+    for col, nb in zip(cols, rag_res.neighbors):
+        with col:
+            nb_img = rag_index.load_neighbor_image(nb.image_id)
+            if nb_img is not None:
+                st.image(nb_img, width="stretch")
+            dx_title = CLASS_CLINICAL_LABELS.get(nb.dx, nb.dx.upper())
+            is_hr = nb.dx in ("mel", "bcc", "akiec")
+            badge_color = "#FCA5A5" if is_hr else "#5EEAD4"
+            st.markdown(
+                f'<div class="surface-card" style="margin-top:4px">'
+                f'<div class="doc-meta" style="color:{badge_color};font-weight:700">'
+                f'#{nb.rank} · {html.escape(nb.similarity_tier.upper())} ({nb.cosine_similarity:.0%})</div>'
+                f'<div style="font-weight:650;font-size:13.5px;margin:4px 0 2px">{html.escape(dx_title)}</div>'
+                f'<div class="doc-meta">{html.escape(nb.dx_type_label)}</div>'
+                f'<div class="muted" style="font-size:11.5px;margin-top:3px">'
+                f'{html.escape(_format_patient_site(nb))} · Lesion {html.escape(nb.lesion_id)}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+
+def _render_reviewer_visual_rag_inspector(result: PredictionResult, query_embedding: Any) -> None:
+    rag_index = get_visual_rag_index()
+    if rag_index is None or query_embedding is None:
+        return
+
+    section(
+        "VISUAL RAG · EMBEDDING NEIGHBORHOOD & COUNTERFACTUAL INSPECTOR",
+        f"L2-normalized 384-d cosine search over {rag_index.num_records} HAM10000 lesions ({rag_index.backbone_id})",
+    )
+    rc1, rc2 = st.columns([1, 2])
+    k_val = rc1.selectbox("Top-K neighbors (unique lesions)", [3, 5, 8], index=1, key="rag_reviewer_k")
+    cls_options = ["All classes", "akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
+    cls_choice = rc2.selectbox("Filter reference class", cls_options, index=0, key="rag_reviewer_cls")
+    cls_filter = None if cls_choice == "All classes" else cls_choice
+
+    try:
+        rag_res = rag_index.query(
+            query_embedding=query_embedding,
+            predicted_class=result.predicted_class,
+            class_probabilities=result.class_probabilities,
+            k=int(k_val),
+            class_filter=cls_filter,
+            deduplicate_lesions=True,
+            exclude_exact_self_match=True,
+        )
+    except Exception as exc:
+        st.warning(f"Visual RAG query could not be completed: {exc}")
+        return
+
+    if not rag_res.neighbors:
+        st.caption("No matching reference lesions found in the embedding index.")
+        return
+
+    km1, km2, km3, km4 = st.columns(4)
+    km1.metric("Top-1 cosine similarity", f"{rag_res.top_similarity:.4f}")
+    km2.metric(f"Mean Top-{len(rag_res.neighbors)} similarity", f"{rag_res.mean_similarity:.4f}")
+    km3.metric(
+        "Neighborhood class agreement",
+        f"{rag_res.agreement_count}/{len(rag_res.neighbors)} ({rag_res.agreement_ratio:.0%})",
+    )
+    km4.metric(
+        "Embedding density",
+        "LOW (OOD warning)" if rag_res.is_ood_low_density else "In-distribution",
+    )
+
+    if rag_res.weighted_class_votes:
+        votes_str = " · ".join(f"{cls}: {w:.1%}" for cls, w in rag_res.weighted_class_votes.items())
+        st.caption(f"Similarity-weighted k-NN class vote distribution · {votes_str}")
+
+    preview_neighbors = rag_res.neighbors[: min(4, len(rag_res.neighbors))]
+    img_cols = st.columns(len(preview_neighbors))
+    for col, nb in zip(img_cols, preview_neighbors):
+        with col:
+            nb_img = rag_index.load_neighbor_image(nb.image_id)
+            if nb_img is not None:
+                st.image(nb_img, width="stretch")
+            oof_tag = (
+                f"OOF: {nb.oof_predicted_class} ({'✓' if nb.oof_correct else '✗'})"
+                if nb.oof_predicted_class
+                else "OOF: —"
+            )
+            st.caption(
+                f"#{nb.rank} `{nb.image_id}` (`{nb.lesion_id}`) · GT=`{nb.dx}` · "
+                f"cos={nb.cosine_similarity:.4f} · {oof_tag}"
+            )
+
+    table_rows = []
+    for nb in rag_res.neighbors:
+        oof_status = "—"
+        if nb.oof_correct is True:
+            oof_status = f"✓ Correct ({nb.oof_predicted_class} · {nb.oof_confidence:.1%})" if nb.oof_confidence else f"✓ Correct ({nb.oof_predicted_class})"
+        elif nb.oof_correct is False:
+            oof_status = f"✗ Error (pred {nb.oof_predicted_class} · {nb.oof_confidence:.1%})" if nb.oof_confidence else f"✗ Error (pred {nb.oof_predicted_class})"
+        table_rows.append({
+            "Rank": nb.rank,
+            "Image ID": nb.image_id,
+            "Lesion ID": nb.lesion_id,
+            "Ground Truth (dx)": nb.dx,
+            "Confirmation": nb.dx_type,
+            "Cosine Sim": f"{nb.cosine_similarity:.4f}",
+            "L2 Dist": f"{nb.l2_distance:.4f}",
+            "Held-Out OOF Behavior": oof_status,
+            "OOF Fold": nb.oof_fold if nb.oof_fold is not None else "—",
+            "Patient / Site": _format_patient_site(nb),
+        })
+    st.dataframe(table_rows, hide_index=True, width="stretch")
+
+    cf = rag_res.counterfactual_neighbor
+    if cf is not None:
+        cf_label = CLASS_CLINICAL_LABELS.get(cf.dx, cf.dx.upper())
+        st.markdown(
+            f'<div class="telemetry-card">'
+            f'<div class="metric-label">CONTRASTIVE / COUNTERFACTUAL BOUNDARY NEIGHBOR '
+            f'(CLOSEST COMPETING CLASS: {html.escape(cf.dx.upper())})</div>'
+            f'<div class="doc-meta" style="margin-top:4px">'
+            f'Nearest reference lesion from competing class <b>{html.escape(cf_label)}</b> is '
+            f'<code>{html.escape(cf.image_id)}</code> (lesion <code>{html.escape(cf.lesion_id)}</code>) at '
+            f'cosine similarity <b>{cf.cosine_similarity:.4f}</b> (L2 distance {cf.l2_distance:.4f}, '
+            f'Δcos = {rag_res.top_similarity - cf.cosine_similarity:+.4f} vs. Top-1 neighbor). '
+            f'Confirmation: {html.escape(cf.dx_type_label)} · {html.escape(_format_patient_site(cf))}.'
+            f'</div></div>',
+            unsafe_allow_html=True,
+        )
+
+
 def render(
     service,
     history_manager,
@@ -405,11 +590,16 @@ def render(
                     "elapsed": time.perf_counter() - started,
                     "image": sanitized,
                     "breakdown": getattr(service, "last_member_breakdown", None),
+                    "embedding": extract_dinov2_query_embedding(sanitized, active_service=service),
                 }
                 st.session_state["derma_prediction"] = cached
         result, elapsed = cached["result"], cached["elapsed"]
         if cached.get("breakdown") is not None and hasattr(service, "last_member_breakdown"):
             service.last_member_breakdown = cached["breakdown"]
+        query_embedding = cached.get("embedding")
+        if query_embedding is None:
+            query_embedding = extract_dinov2_query_embedding(sanitized, active_service=service)
+            cached["embedding"] = query_embedding
         active_context = current_context()
         if generated or active_context is None:
             set_upload_context(
@@ -429,9 +619,11 @@ def render(
 
         if is_reviewer and not preview_as_doctor:
             _render_reviewer_telemetry(result, elapsed, service, dimensions)
+            _render_reviewer_visual_rag_inspector(result, query_embedding)
             _render_cross_model_comparison(payload)
         else:
             _render_doctor_result(result, view)
+            _render_doctor_visual_rag_atlas(result, query_embedding)
 
         st.markdown("", unsafe_allow_html=True)
         if preview_as_doctor:

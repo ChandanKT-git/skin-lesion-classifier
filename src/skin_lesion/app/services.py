@@ -274,6 +274,7 @@ class EnsemblePredictionService:
         self.device = vit_service.device
         self.decision_policy = DecisionPolicy()
         self.last_member_breakdown: Optional[Dict[str, Any]] = None
+        self.last_embedding: Optional[Any] = None
 
     @staticmethod
     def _js_divergence(p_dict: Dict[str, float], q_dict: Dict[str, float]) -> float:
@@ -290,6 +291,7 @@ class EnsemblePredictionService:
     def predict(self, image_input: Any, bypass_quality_gate: bool = False) -> PredictionResult:
         vit_res = self.vit_service.predict(image_input, bypass_quality_gate=bypass_quality_gate)
         cnn_res = self.cnn_service.predict(image_input, bypass_quality_gate=True)
+        self.last_embedding = getattr(self.vit_service, "last_embedding", None)
 
         w_vit = float(self.model_bundle.vit_weight)
         w_cnn = float(self.model_bundle.cnn_weight)
@@ -490,4 +492,43 @@ def load_model_card(track_id: Optional[str] = None) -> str | None:
             text = _read_text_artifact(*signature)
             if text:
                 return text
+    return None
+
+
+@st.cache_resource(show_spinner=False)
+def _load_visual_rag_cached(path: str, mtime_ns: int, size: int):
+    from skin_lesion.inference.visual_rag import VisualRAGIndex
+
+    cfg = ConfigManager(ROOT / "configs" / "config.yaml").load()
+    img_dirs = [ROOT / d for d in cfg["data"]["image_dirs"]]
+    return VisualRAGIndex.load(path, image_dirs=img_dirs)
+
+
+def get_visual_rag_index():
+    """Returns the cached VisualRAGIndex if artifacts/rag/ham10000_rag_index.npz exists."""
+    rag_path = ROOT / "artifacts" / "rag" / "ham10000_rag_index.npz"
+    sig = artifact_signature(rag_path)
+    if sig is None:
+        return None
+    try:
+        return _load_visual_rag_cached(*sig)
+    except Exception:
+        return None
+
+
+def extract_dinov2_query_embedding(image: Any, active_service: Any = None):
+    """Returns a 384-d DINOv2 query vector from ``active_service.last_embedding`` or via the cached LoRA/baseline service."""
+    emb = getattr(active_service, "last_embedding", None)
+    if emb is not None and len(emb) == 384:
+        return emb
+    for fallback_track in ("lora", "baseline"):
+        if is_track_bundle_available(fallback_track):
+            try:
+                srv = get_prediction_service(track_id=fallback_track)
+                srv.predict(image, bypass_quality_gate=True)
+                emb = getattr(srv, "last_embedding", None)
+                if emb is not None and len(emb) == 384:
+                    return emb
+            except Exception:
+                continue
     return None

@@ -41,8 +41,8 @@ To resolve conflicts between the PRD and the Software Design Document (SDD), the
 ## Progress Dashboard
 
 ```
-Total Tasks:     48  (36 MVP + Post-MVP complete, 12 Phase 9 complete)
-[x] Completed:   48
+Total Tasks:     53  (36 MVP + Post-MVP complete, 12 Phase 9 complete, 5 Phase 10 complete)
+[x] Completed:   53
 [ ] Pending:     0
 Progress:        [██████████████████████████████] 100.0%
 ```
@@ -59,6 +59,7 @@ Progress:        [████████████████████�
 | **7** | Streamlit UI Dashboard & Usability Milestone | 4 | 4 | ✅ Complete |
 | **8** | Post-MVP Advanced Modeling & Ensembling | 4 | 4 | ✅ Complete |
 | **9** | Dual Personas, Authentication & Role-Scoped Audit | 12 | 12 | ✅ Complete |
+| **10** | Visual RAG Atlas & Persona-Tailored Retrieval | 5 | 5 | ✅ Complete |
 
 ---
 
@@ -418,6 +419,48 @@ Progress:        [████████████████████�
   - **Files:** `README.md`, `docs/auth_and_roles.md`, `docs/usability_evaluation.md`, `docs/schema.sql` header
   - **Status:** Complete
   - **Acceptance:** Permission matrix, demo sign-in, hashing parameters, cookie session lifecycle, migration procedure, and known limitations (shared demo accounts, no external IdP) documented.
+
+---
+
+### Phase 10: Visual RAG Atlas & Persona-Tailored Nearest-Neighbor Retrieval
+
+- [x] **Task 10.1: Visual RAG Engine & Lesion-Deduplicated Cosine Index**
+  - **Files:** `src/skin_lesion/inference/visual_rag.py`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] Define `RAGNeighbor` and `RAGQueryResult` dataclasses (cosine similarity, L2 distance, `image_id`, `lesion_id`, `dx`, `dx_type`, `age`, `sex`, `localization`, `oof_predicted_class`, `oof_confidence`, `oof_fold`, `oof_correct`).
+    - [x] Implement `VisualRAGIndex` with `.save()` / `.load()` (`.npz`), L2 normalization, exact inner-product search, strict **`lesion_id` deduplication**, self-match exclusion, counterfactual neighbor lookup (nearest neighbor from top competing/high-risk class), neighborhood vote distribution, and OOD low-density warning.
+    - [x] Resolve HAM10000 image paths across `data/HAM10000/images_part1` and `images_part2`.
+  - **Acceptance:** Queries return strictly distinct `lesion_id` neighbors ranked by descending cosine similarity in <5 ms, plus a valid counterfactual neighbor from a competing class.
+
+- [x] **Task 10.2: HAM10000 RAG Index Builder CLI & Precomputed Artifact**
+  - **Files:** `scripts/build_rag_index.py`, `artifacts/rag/ham10000_rag_index.npz`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] Build CLI joining `data/HAM10000/HAM10000_metadata.csv` with `artifacts/lora/reports/oof_predictions.parquet` and extracting 384-d `DINOv2-LoRA` embeddings.
+    - [x] Support `--per-class` stratified sampling and `--full` indexing.
+    - [x] Generate and persist `artifacts/rag/ham10000_rag_index.npz`.
+  - **Acceptance:** Index artifact builds cleanly, covers all 7 HAM10000 classes with OOF metadata attached, and loads via cached `get_visual_rag_index()` in `services.py`.
+
+- [x] **Task 10.3: Live 384-d Feature Capture in `PredictionService` & `EnsemblePredictionService`**
+  - **Files:** `src/skin_lesion/inference/prediction_service.py`, `src/skin_lesion/app/services.py`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] Capture the pre-head 384-d DINOv2 embedding (`last_embedding`) during `PredictionService.predict()` (and from `vit_service.last_embedding` in `EnsemblePredictionService.predict()`), with an on-demand DINOv2-LoRA embedding helper when `ConvNeXt-Tiny` is run standalone.
+  - **Acceptance:** Every inference call populates a 384-d L2-normalizable query vector without running a duplicate DINOv2 forward pass.
+
+- [x] **Task 10.4: Persona-Differentiated Visual RAG UI in `upload.py`**
+  - **Files:** `src/skin_lesion/app/pages/upload.py`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] **Doctor View (*"Similar Reference Cases · HAM10000 Clinical Atlas"*):** Top-3 distinct reference lesions with dermoscopic thumbnails, confirmed diagnosis, confirmation method (`Histopathology`, `Follow-up`, `Consensus`), patient age/sex/anatomical site, qualitative similarity match badge, and an Atlas Consensus / High-Risk Divergence callout.
+    - [x] **ML Reviewer View (*"Visual RAG · Embedding Neighborhood & Counterfactual Inspector"*):** Configurable $K \in \{3, 5, 8\}$, class filter, cosine similarity & L2 distance telemetry, ground-truth `dx` vs. held-out `oof_predicted_class` (`oof_correct` error correlation), neighborhood class vote distribution, OOD density indicator, and a **Contrastive / Counterfactual Neighbor** comparison card.
+  - **Acceptance:** Doctor sees clinical atlas cards without OOF/embedding jargon; ML Reviewer sees full embedding distances, OOF error correlation, and counterfactual boundary cases.
+
+- [x] **Task 10.5: Visual RAG Unit, Integration & AppTest Verification**
+  - **Files:** `tests/test_visual_rag.py`, `tests/test_app_auth.py`
+  - **Status:** Complete
+  - **Acceptance:** All unit tests for `VisualRAGIndex` (L2 normalization, `lesion_id` deduplication, counterfactual search, consensus & OOD metrics) and full `AppTest` walkthrough pass.
 
 ---
 
