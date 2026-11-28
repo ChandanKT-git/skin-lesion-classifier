@@ -19,6 +19,17 @@ Run one 30–45 minute moderated session per reviewer. Ask reviewers to think al
 5. Opt in for a second fixture, save it, find it in Case History, apply date/class/confidence/risk filters, and delete it after reading the confirmation control.
 6. Open Metrics & Audit and distinguish pooled five-fold OOF results from the deployed single-fold model; locate melanoma recall, its interval where available, and the false-negative analysis.
 
+### Phase 9 Dual-Persona Walkthrough Extension
+
+1. **Doctor Persona (`Demo Doctor` or registered `doctor`):**
+   - Sign in via the authentication gate and verify the `DOCTOR` badge in the sidebar.
+   - Upload a dermoscopic image in `Upload & Triage`, review the plain-language takeaway and top-3 differential, attach a clinical note, check the consent box, and save.
+   - Open `My Case History`, verify only the doctor's own cases and counts appear, append a follow-up clinical note, and review the `Model Evidence` summary.
+2. **ML Reviewer Persona (`Demo ML Reviewer` or registered `ml_reviewer`):**
+   - Sign out (verifying session reset) and sign in as `ML Reviewer`.
+   - In `Inference Lab`, inspect the `QualityGate` Laplacian score, the `DecisionPolicy` rule trace table, and toggle `"View as Doctor"`.
+   - Open `Review Queue`, filter by `unreviewed` and high-risk flags, inspect the doctor's saved case and clinical notes (read-only), submit an ML review verdict with failure-mode tags, export the filtered queue to CSV, and verify review analytics and the access log in `Metrics & Audit`.
+
 Use a moderator checklist to capture completion, assistance, time on task, navigation errors, and any unsafe interpretation (especially treating an inconclusive output as benign or interpreting a risk flag as a diagnosis). Do not ask reviewers to make care decisions from prototype outputs.
 
 ## Measures and acceptance criteria

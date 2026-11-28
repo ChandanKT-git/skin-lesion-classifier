@@ -1,8 +1,8 @@
 # Skin Lesion Classifier (DINOv2) — Implementation Task Tracker (`tasks.md`)
 
-**Document Version:** 1.3.0  
-**Audit Date:** 2026-11-24  
-**Repository Git Revision:** `49e0c35` (`main`)  
+**Document Version:** 1.4.0 (Phase 9 planned: Dual Personas, Authentication & Role-Scoped Audit)  
+**Audit Date:** 2026-11-28 (Phases 0–8 audited 2026-11-24 at `49e0c35`)  
+**Repository Git Revision:** `b1d587c` (`main`)  
 **Standardized Backbone:** Pretrained DINOv2 Vision Transformer (`dinov2_vits14`, 384-dim, 14×14 patch size) + 7-class linear head  
 **Extended Backbones & Ensembles:** DINOv2-LoRA (`r=8, alpha=16`), ConvNeXt-Tiny (Stage 3 + Head fine-tuned), ViT + CNN Late Fusion Ensemble  
 **Dataset:** HAM10000 (10,015 dermatoscopic images, 7 classes)  
@@ -29,14 +29,20 @@ To resolve conflicts between the PRD and the Software Design Document (SDD), the
 5. **High-Risk Thresholds & Specificity (PRD §9 & Design §3.7 Reconciled):**
    - Threshold fitting must optimize recall targets **subject to per-class specificity $\ge 0.80$**.
    - If a class cannot meet its recall target at $\ge 0.80$ specificity, the optimizer selects the highest-recall threshold satisfying the specificity constraint and flags the constraint violation in metadata.
+6. **Users, Roles & Authentication (Phase 9 extension):**
+   - Two personas — `doctor` and `ml_reviewer` — with username/password login, self-registration, and 1-click **Demo Doctor** / **Demo ML Reviewer** sign-in.
+   - Implemented **only** with Streamlit `st.session_state` + SQLite. No FastAPI, Next.js, OAuth/OIDC, or external auth server. Passwords hashed with stdlib PBKDF2-HMAC-SHA256 (salted, 600k iterations); no new dependency.
+   - Role scoping is enforced in `HistoryManager` (service layer), not only in the UI. Persona annotations are append-only rows in `case_reviews`; predictions are never overwritten.
+7. **Phase 9 Scope Boundary:**
+   - **Out of scope:** Visual RAG / FAISS, VLM/LLM multimodal copilot, longitudinal multi-visit tracking. Doctor "plain-language takeaway" is a deterministic template.
 
 ---
 
 ## Progress Dashboard
 
 ```
-Total MVP Tasks: 36
-[x] Completed:   36
+Total Tasks:     48  (36 MVP + Post-MVP complete, 12 Phase 9 complete)
+[x] Completed:   48
 [ ] Pending:     0
 Progress:        [██████████████████████████████] 100.0%
 ```
@@ -52,6 +58,7 @@ Progress:        [████████████████████�
 | **6** | Persistence DAL, Audit Logging & Retention Policy | 4 | 4 | ✅ Complete |
 | **7** | Streamlit UI Dashboard & Usability Milestone | 4 | 4 | ✅ Complete |
 | **8** | Post-MVP Advanced Modeling & Ensembling | 4 | 4 | ✅ Complete |
+| **9** | Dual Personas, Authentication & Role-Scoped Audit | 12 | 12 | ✅ Complete |
 
 ---
 
@@ -294,6 +301,126 @@ Progress:        [████████████████████�
 
 ---
 
+### Phase 9: Dual Personas, Authentication & Role-Scoped Case History / Audit
+
+> Design details, DDL, findings (F1–F10), permission matrix, and open decisions (D1–D6) live in `implementation-plan.md` → Phase 9. Recommended order: 9.0 → 9.1 → 9.2 → 9.3 → 9.4 → 9.5 → 9.6 → (9.7 ∥ 9.8 ∥ 9.9) → 9.10 → 9.11. Tests are written alongside each task, with 9.10 as the consolidation gate.
+
+- [x] **Task 9.0: Sign Off Open Decisions (D1–D6)**
+  - **Files:** `.docs.local/implementation-plan.md`
+  - **Status:** Complete
+  - **Acceptance:** Signed off: **D1** (anyone may self-register as `ml_reviewer`, configurable), **D2** (fresh DB; purge any pre-v2 unowned prediction rows during v1→v2 migration), **D3** (reviewers can save own cases, cannot delete doctor cases), **D4** (ML review verdicts hidden from doctors), **D5** (`ON DELETE CASCADE` preserved), and **D6** (cookie-backed session persistence via `derma_session` cookie + `user_sessions` table).
+
+- [x] **Task 9.1: Schema v2 & Idempotent Versioned Migration**
+  - **Files:** `docs/schema.sql`, `src/skin_lesion/persistence/migrations.py`, `src/skin_lesion/persistence/connection.py`, `tests/fixtures/schema_v1.sql`, `tests/test_schema_migration.py`, `tests/test_foreign_keys_v2.py`
+  - **Status:** Complete (17 tests passing across `test_persistence_connection`, `test_schema_migration`, `test_foreign_keys_v2`)
+  - **Subtasks:**
+    - [x] Add `users` (`user_id`, unique `COLLATE NOCASE` `username`, salted `password_hash`, `role CHECK IN ('doctor','ml_reviewer')`, `display_name`, `is_demo`, `created_at`, `last_login_at`).
+    - [x] Add `user_sessions` (`session_token_hash` PK, `user_id` FK `ON DELETE CASCADE`, `created_at`, `expires_at`, `revoked_at`).
+    - [x] Add `predictions.user_id REFERENCES users`, plus telemetry `blur_score`, `config_hash`, `latency_ms`.
+    - [x] Rebuild `audit_events` with `actor_user_id` (FK) / `actor_role` (`doctor|ml_reviewer|system`) and event types `note_added`, `review_submitted`.
+    - [x] Add append-only `case_reviews` (doctor `clinical_notes`; reviewer `review_status`, `reviewer_label`, `failure_mode_tags_json`, `failure_mode_notes`) with kind/role `CHECK` and `ON DELETE CASCADE`.
+    - [x] Add `auth_events` (`registered|login|demo_login|login_failed|logout`).
+    - [x] Add indexes on `predictions(user_id, created_at)`, `audit_events(actor_user_id, event_at)`, `case_reviews(prediction_id, review_kind, review_id)`, `auth_events(username, event_at)`, `user_sessions(user_id, expires_at)`.
+    - [x] `initialize_schema()` runs `migrations.migrate_if_needed()` **before** replaying `schema.sql`; tracks `PRAGMA user_version = 2`.
+    - [x] Legacy v1 upgrade path: `foreign_keys=OFF` → `BEGIN IMMEDIATE` → re-check version → purge any pre-v2 unowned prediction rows (per D2, keeping `model_versions`) → guarded `ALTER`s/rebuild → `foreign_key_check` → commit; `finally` restores and re-asserts `foreign_keys=ON`.
+  - **Acceptance:** Fresh DB and migrated legacy DB yield equivalent v2 schemas; startup on an existing v1 DB succeeds, preserves `model_versions`, purges unowned pre-v2 predictions, and sets `user_version = 2`; re-running is a no-op; a failed migration rolls back cleanly.
+
+- [x] **Task 9.2: Password Hashing, Cookie Sessions & `UserRepository`**
+  - **Files:** `src/skin_lesion/persistence/security.py`, `src/skin_lesion/persistence/users.py`, `src/skin_lesion/dataclasses.py` (`Role`, `UserRecord`, `CaseReview`), `src/skin_lesion/exceptions.py` (`AuthenticationError`, `AuthorizationError`, `DuplicateUserError`), `tests/test_security.py`, `tests/test_user_repository.py`
+  - **Status:** Complete (20 tests passing across `test_security` and `test_user_repository`)
+  - **Subtasks:**
+    - [x] `hash_password` / `verify_password` / `needs_rehash` (PBKDF2-HMAC-SHA256, 16-byte salt, `hmac.compare_digest`, `'!'` = unusable); username/password validators (password 8–128 chars).
+    - [x] `register`, `authenticate` (dummy hash for unknown users, `last_login_at`, opportunistic rehash), `get_by_id`, `get_by_username`, `is_locked_out`, `ensure_demo_users`, `login_demo`, `record_auth_event`.
+    - [x] Cookie session token management: `create_session(user_id, ttl_days)` (32-byte `secrets.token_urlsafe`, stores SHA-256 hash in `user_sessions`), `resolve_session(raw_token)`, `revoke_session(raw_token)`, `purge_expired_sessions()`.
+  - **Acceptance:** `UserRecord` never exposes the password hash; duplicate usernames rejected case-insensitively; demo accounts cannot be entered through the password form; session tokens resolve valid users and reject expired/revoked tokens; every auth action writes an `auth_events` row.
+
+- [x] **Task 9.3: Actor-Aware Repository & Role-Scoped `HistoryManager`**
+  - **Files:** `src/skin_lesion/persistence/repository.py`, `src/skin_lesion/persistence/history.py`, `src/skin_lesion/persistence/__init__.py`, `tests/test_role_scoped_history.py`
+  - **Status:** Complete (4 tests in `test_role_scoped_history` + 26 existing repository/history tests passing)
+  - **Subtasks:**
+    - [x] `insert_prediction(..., actor, clinical_note)` atomically writes prediction + probabilities + `saved` audit + optional note + `note_added` audit.
+    - [x] New filters: `user_id`, `model_version`, `risk_flag` (`json_each`), `review_status` (incl. `unreviewed`), `owner_username`, `quality_warning`; `p.`-qualified columns; remove duplicate `max_confidence` clause.
+    - [x] `LEFT JOIN` latest `ml_review` + owner username in list/count; `summary_counts`, `distinct_model_versions`, `insert_review`, `list_reviews`, actor-joined `list_audit_events`, `review_analytics`.
+    - [x] `HistoryManager` methods take `actor`: `save_prediction`, `list_history`, `count_history`, `summary_counts`, `get_case`, `record_view`, `delete_record`, `add_clinical_note`, `submit_review`, `list_reviews`, `list_audit_events`; raise `AuthorizationError` on role/ownership violations.
+    - [x] Extend `HistoryRecord` with optional `user_id`, `owner_username`, `blur_score`, `config_hash`, `latency_ms`, `review_status`, `reviewer_label`, `clinical_note_preview` (default `None`).
+  - **Acceptance:** Doctors can only read/modify their own cases (non-owned IDs behave as not found); ML Reviewers see all saved cases across users; every audit row written in Phase 9 carries actor ID and role.
+
+- [x] **Task 9.4: Persistence Wiring & Auth Configuration**
+  - **Files:** `src/skin_lesion/persistence/history.py` (`build_persistence`), `src/skin_lesion/app/services.py`, `configs/config.yaml`, `src/skin_lesion/config/manager.py`, `tests/test_history_manager.py`, `tests/test_user_repository.py`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] `build_persistence()` returns `PersistenceServices(db, history, users)` on one shared connection manager; keep `build_history_manager()` wrapper.
+    - [x] `get_persistence()` / `get_user_repository()` / `get_auth_config()` cached resources; optional `DERMAAI_DB_PATH` override.
+    - [x] Optional `auth` config section (demo toggle, self-registration roles, password policy, PBKDF2 iterations, lockout, `cookie_name`, `cookie_ttl_days`) validated only when present.
+  - **Acceptance:** Existing configs (`config_lora.yaml`, `config_convnext.yaml`) still load; app starts with and without the `auth` section.
+
+- [x] **Task 9.5: Authentication Gate, Cookie Persistence & Session State**
+  - **Files:** `src/skin_lesion/app/auth.py`, `src/skin_lesion/app/streamlit_app.py`, `src/skin_lesion/app/context.py`, `src/skin_lesion/app/styles/theme.css`, `tests/test_app_auth.py`, `tests/test_app_context.py`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] Login + Register tabs via `st.form` (`type="password"`, generic error, lockout notice) and **Demo Doctor** / **Demo ML Reviewer** buttons.
+    - [x] Cookie persistence: `current_user()` restores session from `st.context.cookies` (via `users_repo.resolve_session(token)`) when `st.session_state` is empty (e.g. after browser refresh).
+    - [x] `sign_in()` clears all session state, issues a DB session + sets the `derma_session` browser cookie, and stores `derma_auth_user`; `sign_out()` logs `logout`, revokes the DB session, expires the cookie, calls `st.session_state.clear()`, and reruns.
+    - [x] `require_role()` guard; gate runs before the model bundle loads and `st.stop()`s for anonymous visitors.
+    - [x] Owner-stamp `derma_analysis`; `current_context()` ignores contexts owned by another user; `analysis_view()` reads persisted telemetry.
+  - **Acceptance:** No page, nav, or model loading is reachable while signed out; valid cookie keeps user signed in across page refresh; after sign-out, the DB session is revoked and no `derma_analysis`, `derma_prediction`, consent, history, or nav keys remain.
+
+- [x] **Task 9.6: Persona-Aware Sidebar & Navigation**
+  - **Files:** `src/skin_lesion/app/streamlit_app.py`, `src/skin_lesion/app/components.py`, `src/skin_lesion/app/styles/theme.css`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] Page registry by stable ID (`triage`, `cases`, `evidence`, `model_card`) with per-role labels; nav key `derma_navigation_<role>`.
+    - [x] Sidebar user card (display name, `@username`, role badge, demo tag, Sign out); header shows persona.
+  - **Acceptance:** Doctor sees *Upload & Triage · My Case History · Model Evidence · Model Card*; ML Reviewer sees *Inference Lab · Review Queue · Metrics & Audit · Model Card*.
+
+- [x] **Task 9.7: Upload & Triage Persona Views**
+  - **Files:** `src/skin_lesion/app/pages/upload.py`, `src/skin_lesion/app/components.py`, `src/skin_lesion/inference/decision_policy.py` (`explain()`), `tests/test_app_auth.py`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] Doctor: class / inconclusive state, confidence, `risk_flags`, QualityGate pass/borderline, top-3, template `plain_language_takeaway()`, optional clinical note on save (persists telemetry + note atomically).
+    - [x] Reviewer: blur score vs. thresholds, `DecisionPolicy.explain()` trace (τ_global, per-class τ_c, triggers), full probability table/chart, bundle panel (backbone, LoRA, temperature, `config_hash`, version), ensemble "N/A — single-backbone bundle", latency/device.
+    - [x] Reviewer-only "View as Doctor" preview toggle.
+  - **Acceptance:** Doctor view contains no raw telemetry; reviewer trace matches `apply_decision_logic()` output for every prediction.
+
+- [x] **Task 9.8: My Case History & Review Queue**
+  - **Files:** `src/skin_lesion/app/pages/history.py`, `tests/test_app_auth.py`, `tests/test_role_scoped_history.py`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] Replace raw unscoped SQL with `summary_counts(actor)`.
+    - [x] Doctor: own-case KPIs (incl. expiring ≤ 14 days), table with retention expiry + note snippet, note timeline + "Add note", own audit trail, delete own case.
+    - [x] Reviewer: filters (`inconclusive`, `risk_flags`, `model_version`, `review_status`, owner, dates, QG warning), "needs attention" sort, telemetry columns, review form (status, `reviewer_label`, failure-mode tags/notes), actor-attributed audit trail, CSV export (`records_to_csv`).
+    - [x] Role-namespaced pagination/filter session keys.
+  - **Acceptance:** A doctor never sees another user's case, counts, or class distribution; reviewer submissions append `case_reviews` rows and `review_submitted` audit events without touching `predictions`.
+
+- [x] **Task 9.9: Metrics & Audit Gating**
+  - **Files:** `src/skin_lesion/app/pages/metrics.py`
+  - **Status:** Complete
+  - **Subtasks:**
+    - [x] Doctor "Model Evidence": headline pooled metrics with CIs, deployed bundle identity, limitations; technical plots hidden.
+    - [x] Reviewer: existing full audit page + Review Analytics (status mix, label agreement, per-version counts, failure-mode tags; labelled as non-ground-truth) + Access Log (`auth_events`).
+    - [x] Case audit section switched to scoped `HistoryManager` calls.
+  - **Acceptance:** Confusion matrix / ROC / calibration / FN gallery render only for `ml_reviewer`.
+
+- [x] **Task 9.10: Tests & Verification**
+  - **Files:** `tests/test_security.py`, `tests/test_user_repository.py`, `tests/test_schema_migration.py`, `tests/test_foreign_keys_v2.py`, `tests/test_role_scoped_history.py`, `tests/test_app_auth.py`; updates to `test_persistence_connection.py`, `test_repository.py`, `test_history_manager.py`, `test_e2e_workflow.py`, `test_app_context.py`
+  - **Status:** Complete (93 tests passing across persistence, security, migration, role-scoping, auth, and E2E suites)
+  - **Subtasks:**
+    - [x] Password hashing (format, salts, wrong/tampered/unusable hashes, length bounds, rehash).
+    - [x] User creation/auth & cookie sessions (duplicates, invalid role at repo + DB `CHECK`, demo login restrictions, lockout, auth events, `create_session` / `resolve_session` / expiry / `revoke_session`).
+    - [x] Foreign keys (unknown `user_id`, unknown review prediction/author, cascade of `case_reviews` + `audit_events` + `user_sessions`).
+    - [x] Role-scoped filtering (doctor isolation, reviewer cross-user filters, scoped counts, cross-role write denial, atomic save-with-note).
+    - [x] Migration of a v1 DB without `user_id` (purges unowned pre-v2 prediction rows per D2, preserves `model_versions`, sets `user_version = 2`, passes FK check, idempotent re-run, rollback on injected failure, fresh ≡ migrated schema).
+    - [x] Auth flows (gate, demo personas, cookie auto-restore across fresh session, logout revokes cookie + clears state, nav isolation); `DecisionPolicy.explain()` parity; takeaway templates; CSV export.
+    - [x] Verified migration against a copy of `data/skin_classifier.db` with both demo personas provisioned.
+  - **Acceptance:** Full suite passes (existing + new); hashing tests use reduced iterations for speed.
+
+- [x] **Task 9.11: Documentation**
+  - **Files:** `README.md`, `docs/auth_and_roles.md`, `docs/usability_evaluation.md`, `docs/schema.sql` header
+  - **Status:** Complete
+  - **Acceptance:** Permission matrix, demo sign-in, hashing parameters, cookie session lifecycle, migration procedure, and known limitations (shared demo accounts, no external IdP) documented.
+
+---
+
 ## Acceptance Criteria & Definition of Done for MVP
 
 1. **Safety-First High-Risk Detection:**
@@ -316,3 +443,19 @@ Progress:        [████████████████████�
 6. **Regulatory & Clinical Transparency:**
    - Persistent non-diagnostic disclaimer and dermoscopic-only limitation on all views.
    - Model card clearly separates aggregate CV procedure results from the single served bundle.
+
+## Definition of Done for Phase 9 (Dual Personas & Role-Scoped Audit)
+
+7. **Authentication, Cookie Persistence & Session Hygiene:**
+   - No workspace page or model loading reachable without sign-in; demo sign-in is one click.
+   - Passwords stored only as salted PBKDF2-SHA256 hashes; generic login errors; failed-attempt throttling.
+   - Opaque browser cookie (`derma_session`) backed by hashed tokens in `user_sessions` keeps users signed in across browser refreshes and is revoked on sign-out.
+   - Sign-in and sign-out fully reset `st.session_state` (no cross-user `derma_analysis` leakage).
+8. **Role-Scoped Data Access:**
+   - Ownership and role checks enforced in `HistoryManager`, verified by tests independent of the UI.
+   - Doctors see only their own cases and counts; ML Reviewers see all saved cases across users.
+9. **Non-Destructive Annotations & Attributed Audit:**
+   - Clinical notes and ML reviews are append-only `case_reviews` rows; prediction rows are never modified.
+   - Every Phase 9 case event records `actor_user_id` + `actor_role`; auth events recorded in `auth_events`.
+10. **Safe Upgrade Path:**
+    - Existing v1 SQLite databases migrate automatically and idempotently to v2, purging any pre-v2 unowned prediction rows while preserving `model_versions`, with full rollback on failure.

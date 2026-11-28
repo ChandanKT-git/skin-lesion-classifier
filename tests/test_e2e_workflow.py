@@ -6,12 +6,13 @@ import pytest
 from PIL import Image
 
 from skin_lesion.dataclasses import PredictionResult
-from skin_lesion.exceptions import QualityGateError
+from skin_lesion.exceptions import AuthorizationError, QualityGateError
 from skin_lesion.inference.quality_gate import QualityGate
 from skin_lesion.persistence.connection import SQLiteConnectionManager
 from skin_lesion.persistence.history import HistoryManager
 from skin_lesion.persistence.image_store import ImageStore
 from skin_lesion.persistence.repository import PredictionRepository
+from skin_lesion.persistence.users import UserRepository
 
 
 def _image_bytes(size=(256,256)):
@@ -50,9 +51,9 @@ def test_upload_validation_and_probability_contract():
 
 def test_prediction_service_workflow_and_independent_risk_flags():
     """A lightweight model double exercises orchestration without pretrained weights."""
+    torch = pytest.importorskip("torch")
     from skin_lesion.inference.prediction_service import PredictionService
     from skin_lesion.model.bundle import ModelBundle
-    import torch
 
     class Model(torch.nn.Module):
         def forward(self,x):
@@ -70,8 +71,8 @@ def test_prediction_service_workflow_and_independent_risk_flags():
 
 def test_borderline_image_passes_gate_and_reaches_calibrated_prediction():
     """Exercise gate → preprocessing → mocked DINO head → calibration → risk policy."""
-    import cv2
-    import torch
+    cv2 = pytest.importorskip("cv2")
+    torch = pytest.importorskip("torch")
     from skin_lesion.inference.prediction_service import PredictionService
     from skin_lesion.model.bundle import ModelBundle
 
@@ -124,4 +125,80 @@ def test_inconclusive_consent_persistence_retrieval_deletion_and_cleanup(history
     assert history.delete_record(record.prediction_id)
     assert history.count_history()==0
     assert not history.image_store.exists(key)
+
+
+def test_e2e_dual_persona_triage_clinical_note_ml_review_and_audit_trail(history):
+    """End-to-end workflow across Doctor and ML Reviewer personas."""
+    users = UserRepository(history.repository.db, hash_iterations=2_000)
+    demos = users.ensure_demo_users()
+    doctor = users.login_demo("doctor")
+    reviewer = users.login_demo("ml_reviewer")
+    assert doctor.user_id == demos["doctor"].user_id
+    assert reviewer.user_id == demos["ml_reviewer"].user_id
+
+    payload, image = _image_bytes()
+    gate_res = QualityGate(blur_threshold=1.0).validate(payload)
+    assert gate_res.passed
+
+    pred = _result()
+    pred.blur_score = float(gate_res.blur_score)
+
+    # 1. Doctor saves case with consent and an initial clinical note
+    saved = history.save_prediction(
+        pred,
+        image,
+        consent_given=True,
+        actor=doctor,
+        latency_s=0.38,
+        clinical_note="Pigmented lesion with asymmetric border; scheduling excisional biopsy.",
+    )
+    assert saved is not None
+    assert saved.user_id == doctor.user_id
+    assert saved.owner_username == "demo_doctor"
+
+    # 2. Doctor appends follow-up note and views case
+    history.record_view(saved.prediction_id, actor=doctor, surface="my_case_history")
+    history.add_clinical_note(doctor, saved.prediction_id, "Patient consented to biopsy next Tuesday.")
+
+    # 3. ML Reviewer inspects queue, filters for unreviewed, and submits adjudication review
+    unreviewed = history.list_history(actor=reviewer, review_status="unreviewed")
+    assert [r.prediction_id for r in unreviewed] == [saved.prediction_id]
+
+    history.record_view(saved.prediction_id, actor=reviewer, surface="ml_review_queue")
+    review = history.submit_review(
+        actor=reviewer,
+        prediction_id=saved.prediction_id,
+        review_status="confirmed",
+        reviewer_label="mel",
+        failure_mode_tags=["mel_nv_confusion"],
+        failure_mode_notes="Independent melanoma risk flag fired appropriately despite top-1 nv.",
+    )
+    assert review.review_status == "confirmed"
+    assert review.reviewer_label == "mel"
+
+    # 4. Verify role-scoped visibility and audit attribution
+    doc_view = history.get_case(saved.prediction_id, actor=doctor)
+    assert doc_view is not None
+    assert doc_view.review_status is None  # D4: ML verdict hidden from doctor
+
+    rev_view = history.get_case(saved.prediction_id, actor=reviewer)
+    assert rev_view is not None
+    assert rev_view.review_status == "confirmed"
+    assert rev_view.reviewer_label == "mel"
+
+    events = history.list_audit_events(saved.prediction_id, actor=reviewer)
+    assert [e["event_type"] for e in events] == [
+        "saved",
+        "note_added",
+        "viewed",
+        "note_added",
+        "viewed",
+        "review_submitted",
+    ]
+
+    # 5. Reviewer cannot delete doctor's case; owning doctor can delete
+    with pytest.raises(AuthorizationError):
+        history.delete_record(saved.prediction_id, actor=reviewer)
+    assert history.delete_record(saved.prediction_id, actor=doctor) is True
+    assert history.count_history(actor=reviewer) == 0
 

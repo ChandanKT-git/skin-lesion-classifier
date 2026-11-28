@@ -12,7 +12,18 @@ From the repository root, install the dependencies from `requirements.txt` and r
 python scripts/run_app.py
 ```
 
-The dashboard loads the deployment bundle from `artifacts/baseline/bundles/`, reads evaluation artifacts from `artifacts/baseline/reports/`, and uses `configs/config.yaml` for quality-gate and persistence settings. If the bundle or optional reports are missing, the affected workflows show an explanatory state.
+The dashboard loads the deployment bundle from `artifacts/baseline/bundles/`, reads evaluation artifacts from `artifacts/baseline/reports/`, and uses `configs/config.yaml` for quality-gate, authentication, and persistence settings. If the bundle or optional reports are missing, the affected workflows show an explanatory state.
+
+## Dual Personas & Authentication
+
+On launch, the dashboard presents an authentication gate supporting:
+- **1-Click Demo Personas:** **Enter as Demo Doctor** (`demo_doctor`) and **Enter as Demo ML Reviewer** (`demo_reviewer`) for instant evaluation.
+- **Standard Accounts:** Username/password sign-in and self-registration backed by salted PBKDF2-HMAC-SHA256 password hashes (`users` table) and revocable 7-day browser session cookies (`user_sessions` table).
+- **Role-Scoped Workflows:**
+  - **Doctor (`doctor`):** `Upload & Triage` (clinical summary, independent high-risk alerts, plain-language takeaway, optional clinical note on save), `My Case History` (scoped strictly to the signed-in doctor's saved cases), `Model Evidence` (high-risk sensitivity summary), and `Model Card`.
+  - **ML Reviewer (`ml_reviewer`):** `Inference Lab` (Laplacian blur telemetry, `DecisionPolicy.explain()` threshold trace, full 7-class probability distribution, and a *"View as Doctor"* preview toggle), `Review Queue` (cross-case filterable audit queue, append-only ground-truth/failure-mode adjudication, and CSV export), `Metrics & Audit` (full OOF confusion matrix, ROC/PR curves, calibration, review analytics, and access log), and `Model Card`.
+
+Full architecture, permission matrix, and migration details: `docs/auth_and_roles.md`.
 
 ## Where to put HAM10000
 

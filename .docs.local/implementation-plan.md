@@ -1,8 +1,8 @@
 # Skin Lesion Classifier — DINOv2 Implementation Plan (Revised)
 
-**Document Version:** 1.3.0 (Reconciled with PRD, SDD, Phase 7 Dashboard & ViT+CNN Ensemble)  
-**Audit Date:** 2026-11-24  
-**Git Revision:** `49e0c35` (`main`)  
+**Document Version:** 1.4.0 (Adds Phase 9: Dual Personas, Authentication & Role-Scoped Audit — planned)  
+**Audit Date:** 2026-11-28 (Phases 0–8 audited 2026-11-24 at `49e0c35`)  
+**Git Revision:** `b1d587c` (`main`)  
 **Primary Backbone:** Pretrained DINOv2 Vision Transformer (`dinov2_vits14`, 384-dim, 14×14 patch size) + 7-class linear head  
 **Extended Backbones & Ensembles:** DINOv2-LoRA (`r=8, alpha=16`), ConvNeXt-Tiny (Stage 3 + Head fine-tuned), ViT + CNN Late Fusion Ensemble  
 **Dataset:** HAM10000 (10,015 dermatoscopic images, 7 classes)  
@@ -21,6 +21,8 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 | **Deployment Checkpoint** | Best fold model with its own calibration (§13) | Median OOF-performance fold (§2.5) | **Reconciled:** Served bundle is the top fold selected by inner-validation criterion (max high-risk recall at specificity $\ge 0.80$). Model card explicitly distinguishes single-fold bundle from pooled 5-fold CV metrics. |
 | **Data Persistence & Privacy** | UC-02 implies automatic storage after inference | Strict opt-in consent only (§1.6, §3.8) | **Follows SDD:** Strict opt-in user consent. Uploads and predictions remain in memory by default; stored only when user explicitly toggles consent. |
 | **High-Risk Specificity** | Point estimates at $\ge 80\%$ specificity (§9) | Sensitivity targets listed without explicit per-class formula (§3.7) | **Follows PRD & SDD:** Threshold search explicitly enforces a hard constraint of per-class specificity $\ge 0.80$. |
+| **Users, Roles & Authentication** | Not specified (single anonymous user) | Not specified | **Phase 9 Extension:** Two personas (`doctor`, `ml_reviewer`) with username/password + 1-click demo sign-in, implemented **entirely inside Streamlit + SQLite**. No FastAPI, Next.js, OAuth/OIDC, or external auth server. Password hashing uses stdlib `hashlib.pbkdf2_hmac` (no new dependency). |
+| **Phase 9 Scope Boundary** | — | — | **Explicitly out of scope:** Visual RAG / FAISS retrieval, VLM/LLM multimodal copilot, longitudinal multi-visit lesion tracking. Plain-language takeaways are deterministic templates, not generated text. |
 
 ---
 
@@ -253,6 +255,296 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 
 ---
 
+### Phase 9: Dual Personas, Authentication & Role-Scoped Case History / Audit (Planned)
+
+**Goal:** Turn the single-user research workspace into a two-persona workstation — a **Doctor** who triages and keeps their own case notes, and an **ML Reviewer** who inspects model telemetry and adjudicates every saved case — without leaving Streamlit + SQLite.
+
+**Out of scope for Phase 9:** Visual RAG / FAISS, VLM/LLM copilot, longitudinal multi-visit tracking, FastAPI/Next.js, external identity providers (OAuth/OIDC).
+
+#### Step 9.0 — Codebase Findings Driving the Design
+
+Inspection of `docs/schema.sql`, `src/skin_lesion/persistence/`, `src/skin_lesion/app/`, and `tests/` (rev `b1d587c`) surfaced constraints the plan must respect:
+
+| # | Finding | Location | Consequence for Phase 9 |
+|:-:|---|---|---|
+| F1 | `initialize_schema()` replays `docs/schema.sql` via `executescript`; every statement is `CREATE … IF NOT EXISTS`. | `connection.py` L69–77 | Adding columns to `CREATE TABLE predictions` will **not** reach existing DBs, and any new `CREATE INDEX … (user_id)` would **crash startup** on a legacy DB (`no such column`). Migrations must run **before** the DDL replay. |
+| F2 | `audit_events.event_type` has a `CHECK (… IN ('saved','viewed','deleted','expired'))`. | `schema.sql` L39–40 | New event types (`note_added`, `review_submitted`) require a SQLite **table rebuild** (CHECKs cannot be altered), which needs `PRAGMA foreign_keys = OFF` *outside* a transaction. |
+| F3 | The local DB (`data/skin_classifier.db{,-wal,-shm}`) currently has 0 saved predictions (only 1 `model_versions` row). | `data/skin_classifier.db{,-wal,-shm}` | Per **D2**, any unattributed (`user_id IS NULL`) legacy prediction rows found during v1→v2 migration are purged rather than retained; `migrations.py` still performs a safe schema upgrade so existing DB files never fail on startup. |
+| F4 | History page runs raw, **unscoped** SQL for KPI cards and class counts. | `pages/history.py` L22–32 | Would leak cross-user totals to doctors. Replace with a scoped `HistoryManager.summary_counts(actor)`. |
+| F5 | `_build_where` appends the `max_confidence` clause **twice**. | `repository.py` L171–173 & L179–181 | Harmless today; fix while adding new filter keys and `p.`-qualified columns for joins. |
+| F6 | `blur_score`, `config_hash`, and latency are not persisted (`config_hash` only lives in the `saved` audit JSON); `analysis_view()` returns `None` for them on saved cases. | `history.py` L90–97, `context.py` L72–78 | Reviewer queue cannot show telemetry for saved cases → add nullable telemetry columns to `predictions`. |
+| F7 | `PredictionResult` carries no decision thresholds; they live on `ModelBundle` (`global_confidence_threshold`, `high_risk_thresholds`, `temperature`, `use_lora`, `lora_rank`, `backbone_name`). The served bundle is single-backbone; ensemble fusion exists only offline (Phase 8). | `dataclasses.py`, `model/bundle.py` L16–38 | Reviewer "DecisionPolicy trace" is reconstructed from `service.model_bundle` via a policy-owned `explain()` method; ensemble breakdown is shown as "N/A — single-backbone bundle; see Metrics for offline ensemble". |
+| F8 | `main()` loads the model bundle before any page logic; session keys in use: `derma_analysis`, `derma_prediction`, `last_saved_digest`, `case_consent_*`, `history_page`, `history_filter_signature`, `history_viewed_*`, `confirm_delete_*`, `derma_navigation`. | `streamlit_app.py`, pages | Auth gate must run right after `set_page_config`/theme and **before** bundle loading; sign-in/sign-out must wipe all of these keys; nav radio key must be role-scoped (option lists differ per role). |
+| F9 | `ConfigManager` validates a fixed `MANDATORY_SECTIONS` list; `persistence` already lives in `config.yaml`. | `config/manager.py` | New `auth` section is **optional** (validated only if present) so `config_lora.yaml` / `config_convnext.yaml` keep loading. Note: editing `config.yaml` changes its SHA-256 for *future* runs only; served bundles keep their stamped hash. |
+| F10 | `HistoryRecord` / `PredictionResult` are constructed positionally/by keyword across tests. | `tests/test_repository.py`, `test_history_manager.py`, `test_e2e_workflow.py` | New `HistoryRecord` fields must be **optional with `None` defaults** to stay backward compatible. |
+
+#### Step 9.1 — Schema v2 & Idempotent, Versioned Migration
+
+- **`docs/schema.sql`** becomes the authoritative **v2** DDL for fresh installs (tables + all indexes). A frozen copy of the current file is saved as `tests/fixtures/schema_v1.sql` for migration tests.
+- **New / changed tables (v2):**
+
+```sql
+CREATE TABLE IF NOT EXISTS users (
+    user_id       TEXT PRIMARY KEY,                       -- uuid4 hex
+    username      TEXT NOT NULL UNIQUE COLLATE NOCASE
+                  CHECK (length(username) BETWEEN 3 AND 32),
+    password_hash TEXT NOT NULL,                          -- 'pbkdf2_sha256$<iters>$<salt_b64>$<hash_b64>' or '!' (unusable, demo)
+    role          TEXT NOT NULL CHECK (role IN ('doctor','ml_reviewer')),
+    display_name  TEXT,
+    is_demo       INTEGER NOT NULL DEFAULT 0 CHECK (is_demo IN (0,1)),
+    created_at    TEXT NOT NULL,
+    last_login_at TEXT
+);
+
+-- predictions: new nullable columns (nullable so fresh and migrated schemas are identical;
+-- ownership is enforced as REQUIRED for new saves in HistoryManager)
+--   user_id     TEXT REFERENCES users(user_id)
+--   blur_score  REAL
+--   config_hash TEXT
+--   latency_ms  REAL CHECK (latency_ms IS NULL OR latency_ms >= 0)
+
+-- audit_events (rebuilt): expanded event types + actor attribution
+CREATE TABLE IF NOT EXISTS audit_events (
+    event_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    prediction_id TEXT NOT NULL,
+    event_type    TEXT NOT NULL CHECK (event_type IN
+        ('saved','viewed','deleted','expired','note_added','review_submitted')),
+    event_at      TEXT NOT NULL,
+    actor_user_id TEXT,                                   -- NULL = legacy / unattributed
+    actor_role    TEXT CHECK (actor_role IS NULL OR actor_role IN ('doctor','ml_reviewer','system')),
+    details_json  TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY (prediction_id) REFERENCES predictions(prediction_id) ON DELETE CASCADE,
+    FOREIGN KEY (actor_user_id) REFERENCES users(user_id)
+);
+
+-- Persona annotations: append-only, never mutate predictions. "Current" = latest row per (prediction_id, review_kind).
+CREATE TABLE IF NOT EXISTS case_reviews (
+    review_id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    prediction_id      TEXT NOT NULL,
+    author_user_id     TEXT NOT NULL,
+    author_role        TEXT NOT NULL CHECK (author_role IN ('doctor','ml_reviewer')),
+    review_kind        TEXT NOT NULL CHECK (review_kind IN ('clinical_note','ml_review')),
+    clinical_notes     TEXT CHECK (clinical_notes IS NULL OR length(clinical_notes) <= 4000),
+    review_status      TEXT CHECK (review_status IS NULL OR review_status IN
+                           ('confirmed','disagree','uncertain','excluded')),
+    reviewer_label     TEXT CHECK (reviewer_label IS NULL OR reviewer_label IN
+                           ('akiec','bcc','bkl','df','mel','nv','vasc','indeterminate')),
+    failure_mode_tags_json TEXT NOT NULL DEFAULT '[]',   -- e.g. ["blur","hair_occlusion","mel_nv_confusion","ood"]
+    failure_mode_notes TEXT CHECK (failure_mode_notes IS NULL OR length(failure_mode_notes) <= 4000),
+    created_at         TEXT NOT NULL,
+    CHECK (
+        (review_kind = 'clinical_note' AND author_role = 'doctor'
+            AND clinical_notes IS NOT NULL AND review_status IS NULL AND reviewer_label IS NULL)
+     OR (review_kind = 'ml_review' AND author_role = 'ml_reviewer'
+            AND review_status IS NOT NULL AND clinical_notes IS NULL)
+    ),
+    FOREIGN KEY (prediction_id)  REFERENCES predictions(prediction_id) ON DELETE CASCADE,
+    FOREIGN KEY (author_user_id) REFERENCES users(user_id)
+);
+
+-- Authentication events have no case, so they live outside audit_events.
+CREATE TABLE IF NOT EXISTS auth_events (
+    event_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      TEXT REFERENCES users(user_id),         -- NULL when username is unknown
+    username     TEXT,                                    -- normalized attempted username
+    event_type   TEXT NOT NULL CHECK (event_type IN
+        ('registered','login','demo_login','login_failed','logout')),
+    event_at     TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}'
+);
+
+-- Server-validated browser cookie sessions (opaque random token -> SHA-256 hash stored in DB).
+CREATE TABLE IF NOT EXISTS user_sessions (
+    session_token_hash TEXT PRIMARY KEY,                  -- SHA-256 hex of opaque browser cookie token
+    user_id            TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    created_at         TEXT NOT NULL,
+    expires_at         TEXT NOT NULL,
+    revoked_at         TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_predictions_user_created ON predictions(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor_user_id, event_at);
+CREATE INDEX IF NOT EXISTS idx_case_reviews_case_kind ON case_reviews(prediction_id, review_kind, review_id);
+CREATE INDEX IF NOT EXISTS idx_auth_events_user_time ON auth_events(username, event_at);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, expires_at);
+```
+
+- **New module `src/skin_lesion/persistence/migrations.py`** (`SCHEMA_VERSION = 2`), called by `SQLiteConnectionManager.initialize_schema()` in this order:
+  1. Read `PRAGMA user_version`. If `>= 2` → skip to step 4.
+  2. If the DB is **fresh** (no `predictions` table) → nothing to migrate.
+  3. If **legacy v1** (tables exist, `user_version = 0`, `predictions` lacks `user_id`):
+     - `PRAGMA foreign_keys = OFF` (outside any transaction) → `BEGIN IMMEDIATE` → re-check `user_version` under the write lock (guards a concurrent CLI + app start).
+     - **Per D2 (Fresh DB / Purge Pre-v2 Cases):** delete any pre-v2 unowned rows (`DELETE FROM audit_events; DELETE FROM prediction_probabilities; DELETE FROM predictions;`) so every v2 case is strictly user-owned, while keeping registered `model_versions` intact.
+     - `CREATE TABLE users …`; then `ALTER TABLE predictions ADD COLUMN …` for each missing column (`user_id`, `blur_score`, `config_hash`, `latency_ms` — guarded by `PRAGMA table_info`, so each step is individually idempotent).
+     - Rebuild `audit_events` with the expanded `CHECK` constraint and `actor_user_id` / `actor_role` columns.
+     - Create `case_reviews`, `auth_events`, and `user_sessions`.
+     - `PRAGMA foreign_key_check` must return zero rows, else `ROLLBACK` and raise `PersistenceError`.
+     - `PRAGMA user_version = 2` → `COMMIT`; `finally:` restore `PRAGMA foreign_keys = ON` and re-assert it equals 1.
+  4. Replay `docs/schema.sql` (now a no-op for tables, creates any missing indexes) and set `user_version = 2` for fresh DBs.
+
+#### Step 9.2 — Password Hashing & `UserRepository`
+
+- **New `src/skin_lesion/persistence/security.py`** (stdlib only):
+  - `hash_password(password, iterations=600_000) -> str` — 16-byte `secrets.token_bytes` salt, PBKDF2-HMAC-SHA256, encoded `pbkdf2_sha256$<iters>$<salt_b64>$<hash_b64>`.
+  - `verify_password(password, encoded) -> bool` — `hmac.compare_digest`; any string starting with `!` or malformed never verifies.
+  - `needs_rehash(encoded, iterations)`; `validate_username()` (`^[a-z0-9_.-]{3,32}$`, lower-cased); `validate_password()` (min 8, **max 128** chars to bound hashing cost).
+- **New `src/skin_lesion/persistence/users.py` — `UserRepository(connection_manager, hash_iterations)`:**
+  - `register(username, password, role, display_name=None) -> UserRecord` (raises `DuplicateUserError` on case-insensitive clash; `ValueError` on invalid role/username/password); writes `auth_events('registered')`.
+  - `authenticate(username, password) -> Optional[UserRecord]` — runs a dummy hash for unknown users (uniform timing), updates `last_login_at`, logs `login` / `login_failed`, upgrades hash if `needs_rehash`.
+  - `is_locked_out(username, max_failed, window_s)` — counts recent `login_failed` rows in `auth_events` (cross-session throttle).
+  - `get_by_id`, `get_by_username`, `ensure_demo_users() -> dict[role, UserRecord]` (idempotent `INSERT OR IGNORE` of `demo_doctor` / `demo_reviewer`, `is_demo = 1`, unusable `'!'` password so the password form can never log into them), `record_auth_event(...)`.
+  - **Cookie session management (`user_sessions`):**
+    - `create_session(user_id, ttl_days=7) -> str` — generates a 32-byte `secrets.token_urlsafe(32)` token, stores only its SHA-256 hex digest in `user_sessions` with `expires_at`, and returns the raw token for the browser cookie.
+    - `resolve_session(raw_token) -> Optional[UserRecord]` — hashes `raw_token`, looks up an unrevoked, non-expired row in `user_sessions` joined to `users`, and returns the `UserRecord` (or `None`).
+    - `revoke_session(raw_token)` & `purge_expired_sessions()` — revokes on logout and cleans up expired session rows during retention cleanup.
+- **Domain types (`dataclasses.py`):** `Role = Literal["doctor", "ml_reviewer"]`; frozen `UserRecord(user_id, username, role, display_name, is_demo, created_at, last_login_at)` — **never carries the password hash**; `CaseReview`; `HistoryRecord` gains optional `user_id`, `owner_username`, `blur_score`, `config_hash`, `latency_ms`, `review_status`, `reviewer_label` (all default `None`).
+- **Exceptions (`exceptions.py`):** `AuthenticationError`, `AuthorizationError`, `DuplicateUserError` (all subclass `SkinClassifierError`).
+
+#### Step 9.3 — Actor-Aware Repository & Role-Scoped `HistoryManager`
+
+Authorization lives in the **service layer** (`HistoryManager`), not only in the UI, so a stale session key or a page bug cannot leak another user's cases.
+
+- **`PredictionRepository`:**
+  - `insert_prediction(record, audit_details, actor=None, clinical_note=None)` — one transaction: prediction (+ `user_id` + telemetry) → probabilities → `saved` audit (with actor) → optional `case_reviews` clinical note + `note_added` audit.
+  - `_insert_audit(conn, …, actor_user_id, actor_role)`; `AUDIT_EVENT_TYPES` extended.
+  - `_build_where` gains `user_id`, `model_version`, `risk_flag` (`EXISTS (SELECT 1 FROM json_each(p.risk_flags_json) WHERE value = ?)`), `review_status` (incl. `'unreviewed'` → no `ml_review` row), `owner_username`, `quality_warning`; all columns `p.`-qualified; duplicate `max_confidence` clause removed (F5).
+  - `list_predictions` / `count_predictions` `LEFT JOIN` the latest `ml_review` per case and `users` for `owner_username`.
+  - `summary_counts(filters)` → total / high-risk / inconclusive / per-class / unreviewed (replaces raw SQL in `history.py`, F4).
+  - `distinct_model_versions()`, `insert_review(...)`, `list_reviews(prediction_id, kind=None)`, `list_audit_events(prediction_id)` joined with `users.username`, `list_auth_events(limit)`.
+- **`HistoryManager`** — every read/write takes `actor: UserRecord`:
+  - `save_prediction(result, image, consent_given, actor, latency_s=None, clinical_note=None)` — actor required; image cleanup on failure unchanged.
+  - `list_history(actor, **filters)` / `count_history(actor, **filters)` / `summary_counts(actor, **filters)` — **doctor:** `user_id` forced to `actor.user_id` (owner filters from a doctor raise `AuthorizationError`); **ml_reviewer:** all saved cases across users, all filters allowed.
+  - `get_case(actor, prediction_id)` → `None` if a doctor is not the owner (does not reveal existence).
+  - `record_view(actor, prediction_id, surface)`, `delete_record(actor, prediction_id)` (owner doctor only — D3), `add_clinical_note(actor, …)` (owner doctor only), `submit_review(actor, prediction_id, status, reviewer_label, tags, notes)` (ml_reviewer only), `list_reviews(actor, prediction_id)` (doctors see only clinical notes — D4).
+  - `run_retention_cleanup()` stays actor-less (system); `case_reviews` rows cascade with their prediction, consistent with the 90-day policy.
+- `persistence/__init__.py` exports `UserRepository`, `build_persistence`.
+
+#### Step 9.4 — Persistence Wiring & Auth Configuration
+
+- **`history.py`:** new `build_persistence(persistence_cfg, auth_cfg, base_dir) -> PersistenceServices(db, history, users)` sharing **one** `SQLiteConnectionManager` (migration runs once); `build_history_manager()` kept as a thin wrapper for existing callers/tests; `ensure_demo_users()` invoked when demo accounts are enabled.
+- **`app/services.py`:** `get_persistence()` (`st.cache_resource`) replaces the body of `get_history_manager()`; add `get_user_repository()`. Optional `DERMAAI_DB_PATH` env override for tests/demos.
+- **`configs/config.yaml`** — new optional section (validated by `ConfigManager` only when present):
+
+```yaml
+auth:
+  demo_accounts_enabled: true          # 1-click Demo Doctor / Demo ML Reviewer
+  self_registration_enabled: true
+  self_registration_roles: ["doctor", "ml_reviewer"]
+  password_min_length: 8
+  pbkdf2_iterations: 600000
+  max_failed_attempts: 5
+  lockout_window_seconds: 300
+  cookie_name: "derma_session"
+  cookie_ttl_days: 7
+```
+
+#### Step 9.5 — Authentication Gate, Cookie Persistence & Session State
+
+- **New `src/skin_lesion/app/auth.py`:**
+  - `AUTH_KEY = "derma_auth_user"` holding a plain dict `{user_id, username, role, display_name, is_demo, signed_in_at}` (no password hash).
+  - **Browser cookie persistence (per D6):**
+    - **Reading:** on startup when `st.session_state.get(AUTH_KEY)` is missing, read `st.context.cookies.get(cookie_name)` (with fallback to `CookieManager` / component state if present), call `users_repo.resolve_session(token)`, and if valid, populate `st.session_state[AUTH_KEY]` so page refreshes keep the user signed in.
+    - **Writing / Clearing:** on sign-in, issue `token = users_repo.create_session(user.user_id, ttl_days)` and write the `derma_session` browser cookie (`SameSite=Lax`, `Path=/`, `Max-Age`); on sign-out, call `users_repo.revoke_session(token)` and expire the browser cookie (`Max-Age=0`). Cookie read/write is wrapped behind a small `_CookieStore` helper so `AppTest` and unit tests work deterministically without a live browser DOM.
+  - `current_user(users_repo=None, auth_cfg=None)`, `require_role(*roles)` (renders an access-denied notice and `st.stop()`s — defense in depth for every page).
+  - `sign_in(user, users_repo, auth_cfg)` — **clears the whole `st.session_state` first** (prevents carry-over of a previous user's `derma_prediction` / `derma_analysis`), creates and sets the session cookie, stores `AUTH_KEY`, and reruns.
+  - `sign_out(users_repo, auth_cfg)` — logs `logout`, revokes the DB session token, expires the browser cookie, runs `st.session_state.clear()`, and triggers `st.rerun()`.
+  - `render_auth_gate(users_repo, auth_cfg)` — centered card with tabs **Sign in** / **Register** (`st.form`, `type="password"`, generic *"Invalid username or password"*, lockout message) and, when enabled, two prominent buttons **Demo Doctor** / **Demo ML Reviewer** (calls `ensure_demo_users()` → `demo_login` event → `sign_in`). A short caption explains demo accounts are shared and data may be visible to other demo viewers.
+- **`streamlit_app.py`:** after `set_page_config` + `inject_theme`, `user = current_user(users_repo, auth_cfg)` (which transparently restores from cookie if valid); if `None` → `render_auth_gate(...)`; `st.stop()` (model bundle is not loaded for anonymous visitors).
+- **`context.py`:** `set_upload_context` / `set_history_context` stamp `owner_user_id`; `current_context()` returns `None` if the stamp ≠ signed-in user; `analysis_view()` fills `blur_score`, `config_hash`, `latency_ms`, `owner_username` from persisted records (F6); new `clear_analysis_state()` helper for explicit resets.
+
+#### Step 9.6 — Persona-Aware Sidebar & Navigation
+
+- Replace the flat `PAGES` dict with a registry keyed by stable page IDs:
+
+| Page ID | Doctor label | ML Reviewer label | Module |
+|---|---|---|---|
+| `triage` | Upload & Triage | Inference Lab | `pages/upload.py` |
+| `cases` | My Case History | Review Queue | `pages/history.py` |
+| `evidence` | Model Evidence (summary) | Metrics & Audit (full) | `pages/metrics.py` |
+| `model_card` | Model Card | Model Card | `pages/model_card.py` |
+
+- Nav radio key becomes `derma_navigation_<role>`; router dispatches by page ID and passes `user` to every page.
+- Sidebar user card: display name, `@username`, role badge (`.role-badge.doctor` teal / `.role-badge.ml_reviewer` violet in `theme.css`), "Demo" tag, **Sign out** button; existing active-analysis and system-status blocks retained. `components.render_page_header` shows the persona label.
+
+#### Step 9.7 — Upload & Triage Persona Views (`pages/upload.py`, `components.py`)
+
+- `render(service, history_manager, user)`; shared upload → quality gate → cached inference flow unchanged; result rendering split into `_render_doctor_result()` and `_render_reviewer_telemetry()`.
+- **Doctor view:** predicted class (or *Inconclusive — clinician review required*), confidence, `risk_flags` banners, QualityGate **Pass / Borderline focus** (no raw score), top-3 classes, and a deterministic `plain_language_takeaway(view) -> str` (template-based, unit-tested, always ends with the non-diagnostic disclaimer). Save block: consent checkbox + optional **Clinical note** `text_area` (≤ 4,000 chars) → `save_prediction(..., actor=user, latency_s=elapsed, clinical_note=...)`.
+- **ML Reviewer view:** QualityGate blur score vs. `blur_threshold` / `blur_warning_threshold` and resolution; **DecisionPolicy trace** table from new `DecisionPolicy.explain(probs, global_threshold, high_risk_thresholds)` (same comparison operators as `decide()` so UI cannot drift): max-prob vs. τ_global → inconclusive trigger, each `p_c` vs. τ_c → flag triggered; full calibrated probability table + chart; bundle panel (`backbone_name`, LoRA rank/alpha if `use_lora`, temperature, `class_order`, `model_version`, full `config_hash`, bundle metadata/fold); ensemble breakdown → "N/A — single-backbone served bundle" (F7); latency (ms) and device.
+- **"View as Doctor" toggle** (reviewer only, session key `reviewer_preview_as_doctor`) renders the doctor view read-only; it never changes permissions or ownership.
+
+#### Step 9.8 — Case History & Review Queue (`pages/history.py`)
+
+- `render(manager, user)` → `_render_my_cases(manager, user)` or `_render_review_queue(manager, user)`; shared pagination/case-detail helpers; all counts from `summary_counts(actor)` (F4).
+- **Doctor — My Case History:** KPI cards (my saved, my high-risk, my inconclusive, expiring ≤ 14 days); table (case ID, date, class, confidence / inconclusive, risk flags, **retention expiry**, latest note snippet); case detail with image, analysis context, clinical-note timeline + "Add note", own case audit trail, delete (own cases only).
+- **ML Reviewer — Review Queue:** filters for `inconclusive` (any/yes/no), `risk_flags` (multiselect mel/bcc/akiec/any), `model_version` (from `distinct_model_versions()`), `review_status` (unreviewed/confirmed/disagree/uncertain/excluded), owner, date range, QG warning; default sort "needs attention" (unreviewed + risk-flagged first). Columns add owner, review status, reviewer label, blur score, short `config_hash`. Case detail: persisted telemetry, full probabilities, image, doctor's clinical notes (read-only), review history, **review form** (status, `reviewer_label`, failure-mode tags, `failure_mode_notes`) → `submit_review()`; full audit trail with actor username + role. `st.download_button` CSV export of the filtered queue (no images).
+- Session keys namespaced by role (`history_page_<role>`, `history_filter_signature_<role>`).
+
+#### Step 9.9 — Metrics & Audit Gating (`pages/metrics.py`)
+
+- **Doctor — Model Evidence:** current-analysis summary, headline pooled OOF metrics (balanced accuracy, high-risk sensitivity with CIs), deployed bundle identity, limitations + disclaimer. Confusion matrix, ROC/PR, calibration, and FN galleries are hidden.
+- **ML Reviewer — Metrics & Audit:** existing full page unchanged, plus **Review Analytics** (status distribution, reviewer-label vs. predicted-class agreement, per-`model_version` counts, failure-mode tag frequency — labelled *"adjudicated saved cases, not validated ground truth; never mixed with OOF metrics"*) and an **Access Log** expander (`auth_events`, latest 200).
+- Case audit section uses `HistoryManager` scoped methods instead of `repository` directly.
+
+#### Step 9.10 — Tests & Verification
+
+| Suite | Coverage |
+|---|---|
+| `tests/test_security.py` (new) | Encoding format; unique salts; verify ok/wrong/tampered; `'!'` & malformed never verify; max length; `needs_rehash`. |
+| `tests/test_user_repository.py` (new) | Register; case-insensitive duplicate rejected; invalid role rejected by repository **and** by DB `CHECK` (raw insert); authenticate success / wrong password / unknown user; demo users cannot password-login; `ensure_demo_users` idempotent; `last_login_at` + `auth_events` written; lockout window; `UserRecord` has no hash attribute; cookie session lifecycle (`create_session`, `resolve_session`, expiry, `revoke_session`). |
+| `tests/test_schema_migration.py` (new) | Build v1 DB from `tests/fixtures/schema_v1.sql` + pre-v2 rows → `initialize_schema()`: new columns/tables (`users`, `case_reviews`, `auth_events`, `user_sessions`) exist, `user_version = 2`, pre-v2 unowned predictions purged per D2 while `model_versions` preserved, `foreign_key_check` empty, `PRAGMA foreign_keys = 1` afterwards, re-run idempotent, injected mid-migration failure rolls back cleanly, fresh-v2 and migrated-v2 schemas equivalent (`PRAGMA table_info` per table). |
+| `tests/test_foreign_keys_v2.py` (new) | Unknown `predictions.user_id` rejected; `case_reviews` with unknown prediction/author rejected; `case_reviews` kind/role `CHECK` enforced; deleting a prediction cascades `case_reviews` + `audit_events`; deleting a user cascades `user_sessions`. |
+| `tests/test_role_scoped_history.py` (new) | Doctor A sees only own cases; doctor B gets `None` / `AuthorizationError` on A's case (get, delete, note); reviewer sees all cases across doctors and filters by `inconclusive`, `risk_flag`, `model_version`, `review_status` (incl. `unreviewed`), and `owner_username`; scoped `summary_counts`; doctor cannot `submit_review`, reviewer cannot `add_clinical_note` or delete a doctor's case; latest review wins; audit rows carry `actor_user_id/actor_role`; save-with-note atomic (forced note failure ⇒ no prediction row, image removed). |
+| `tests/test_app_auth.py` (new, `streamlit.testing.v1.AppTest`, services monkeypatched to a tmp DB, no bundle) | Anonymous → only login/demo UI, no nav; Demo Doctor → doctor labels; Demo ML Reviewer → reviewer labels; valid session cookie token auto-restores signed-in user across fresh session; revoked/expired cookie falls back to login gate; failed login shows generic error; sign-out revokes session and clears `derma_auth_user` and `derma_analysis`; injected doctor session cannot render Review Queue. |
+| Pure-function tests | `DecisionPolicy.explain()` agrees with `decide()` on random probability vectors; `plain_language_takeaway()` for confident / inconclusive / risk-flagged cases; page registry per role. |
+| Existing suites updated | `test_persistence_connection` (new tables, `user_version`), `test_repository`, `test_history_manager`, `test_e2e_workflow` (pass an actor), `test_app_context` (owner stamp, persisted telemetry). |
+
+- **Manual verification:** run app against `data/skin_classifier.db` → confirm automatic v2 migration, cookie persistence across browser refresh, and both demo personas end-to-end (upload → save with note → review → audit trail → sign-out clears cookie).
+
+#### Step 9.11 — Documentation
+
+- Update `README.md` (personas, demo sign-in, cookie session notes), `docs/schema.sql` header comment (v2, migration notes), `docs/usability_evaluation.md` (persona-specific scripts), and add `docs/auth_and_roles.md` (role/permission matrix, hashing parameters, cookie token lifecycle, migration procedure).
+
+#### Step 9.12 — Resolved Design Decisions (Signed Off)
+
+| ID | Decision | Approved Choice |
+|:-:|---|---|
+| D1 | May anyone self-register as `ml_reviewer`? | **Approved (Recommended):** Yes for portfolio/demo accessibility, configurable via `auth.self_registration_roles`. |
+| D2 | Legacy pre-v2 cases (no owner) | **Approved:** Local DB is fresh (0 saved predictions); migration purges any pre-v2 unowned prediction rows so all v2 cases are strictly user-attributed. |
+| D3 | Can ML Reviewers save / delete cases? | **Approved (Recommended):** Save: yes (owned by them). Delete: no — only the owning doctor or retention cleanup. |
+| D4 | Do doctors see ML review outcomes on their cases? | **Approved (Recommended):** No (hidden in this phase to keep the clinical workflow clean). |
+| D5 | Audit rows on case deletion | **Approved (Recommended):** Keep `ON DELETE CASCADE` (privacy-consistent; matches `test_delete_cascades`). |
+| D6 | Session persistence across page refresh | **Approved:** Persist via browser cookie (`derma_session`) storing an opaque random token validated against `user_sessions` (SHA-256 token hash + expiry/revocation in SQLite). |
+
+#### Phase 9 Permission Matrix
+
+| Capability | Anonymous | Doctor | ML Reviewer |
+|---|:-:|:-:|:-:|
+| Run inference | ❌ | ✅ | ✅ |
+| Save case (with consent) | ❌ | ✅ own | ✅ own |
+| Clinical notes | ❌ | ✅ own cases | 👁 read-only |
+| View saved cases | ❌ | Own only | All saved cases |
+| Submit ML review / reviewer label | ❌ | ❌ | ✅ |
+| Delete case | ❌ | Own only | ❌ |
+| Full telemetry / CV-OOF audit views | ❌ | ❌ (summary only; reviewer can preview doctor view) | ✅ |
+| Access log (`auth_events`) | ❌ | ❌ | ✅ |
+
+```mermaid
+flowchart TD
+    A["Visitor opens app"] --> B{"derma_auth_user in session or valid derma_session cookie?"}
+    B -- No --> C["Auth gate: Sign in / Register / Demo buttons"]
+    C -->|"authenticate() or demo_login"| D["sign_in(): clear session, issue DB session + cookie, store user"]
+    D --> B
+    B -- Yes --> E{"role"}
+    E -- doctor --> F["Upload & Triage · My Case History · Model Evidence · Model Card"]
+    E -- ml_reviewer --> G["Inference Lab · Review Queue · Metrics & Audit · Model Card"]
+    F --> H["HistoryManager(actor) enforces ownership"]
+    G --> H
+    H --> I[("SQLite v2: users · user_sessions · predictions · case_reviews · audit_events · auth_events")]
+```
+
+---
+
 ## 3. Progress Audit Summary
 
 **Audit Date:** 2026-11-24 | **Revision:** `49e0c35` (`main`)
@@ -298,11 +590,23 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 | **8.2** | ConvNeXt CNN Architecture | ✅ Complete | 69.28% Top-1 Acc, 12.89% Mel-NV confusion, 5-fold CV checkpoints & bundle |
 | **8.3** | ViT+CNN Ensemble Pipeline | ✅ Complete | 73.30% Top-1 Acc (+7.78%), 72.38% Bal Acc, 88.88% Top-2 Acc, 0.6145 Macro-F1 |
 | **8.4** | Visual Telemetry Dashboards | ✅ Complete | ROC/PR curves, confusion matrices, weight sweeps, training curves |
+| **9.1** | Schema v2 & Versioned Migration | ✅ Complete | `users`, `user_sessions`, `case_reviews`, `auth_events`; `predictions.user_id` + telemetry; `audit_events` rebuild with actor |
+| **9.2** | Password Hashing & UserRepository | ✅ Complete | Stdlib PBKDF2-SHA256, register/authenticate/lookup, demo users, lockout, DB session tokens |
+| **9.3** | Role-Scoped Repository & HistoryManager | ✅ Complete | Actor-aware saves/reads, ownership enforcement, review/notes APIs, scoped counts |
+| **9.4** | Persistence Wiring & Auth Config | ✅ Complete | `build_persistence()`, cached services, optional `auth` config section (incl. cookie TTL) |
+| **9.5** | Auth Gate, Cookies & Session State | ✅ Complete | Login/register/demo buttons, cookie session persistence, clean sign-in/sign-out, owner-stamped context |
+| **9.6** | Persona Sidebar & Navigation | ✅ Complete | Role registry, role badge, sign-out, role-scoped nav key |
+| **9.7** | Upload & Triage Persona Views | ✅ Complete | Doctor triage + clinical note; reviewer telemetry, decision trace, "View as Doctor" |
+| **9.8** | Case History & Review Queue | ✅ Complete | My Case History (own) vs. cross-case Review Queue with filters & review form |
+| **9.9** | Metrics & Audit Gating | ✅ Complete | Doctor summary vs. full reviewer audit + review analytics + access log |
+| **9.10** | Tests & Verification | ✅ Complete | Hashing, users, cookie sessions, FKs, scoping, v1→v2 migration, auth & E2E flows (93 tests passing) |
+| **9.11** | Documentation | ✅ Complete | README, `docs/auth_and_roles.md`, usability scripts, schema notes |
+| **9.12** | Open Decisions Sign-off (tasks.md Task 9.0) | ✅ Complete | D1–D6 signed off (fresh DB purge for D2; cookie-backed sessions for D6; recommended defaults for D1, D3, D4, D5) |
 
 ---
 
 ## 4. Summary
 
-- **Total Steps:** 38
-- **Completed:** 38 (100.0%)
+- **Total Steps:** 50
+- **Completed:** 50 (100.0%)
 - **Pending / In Progress:** 0 (0.0%)
