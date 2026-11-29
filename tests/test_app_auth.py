@@ -91,6 +91,32 @@ def test_cookie_auto_restores_user_after_page_refresh_and_sign_out_revokes_it(us
     assert current_user(users_repo, auth_cfg) is None
 
 
+def test_current_user_revalidates_session_token_on_every_rerun(users_repo):
+    doc = users_repo.register("dr_revalidate", "ClinicalPass#1", role="doctor")
+    auth_cfg = {"cookie_name": "derma_session", "cookie_ttl_days": 7}
+    sign_in(doc, users_repo, auth_cfg, rerun=False)
+    token = st.session_state[SESSION_TOKEN_KEY]
+
+    assert current_user(users_repo, auth_cfg).user_id == doc.user_id
+    assert users_repo.revoke_session(token)
+
+    # A cached user object must not keep a revoked session authenticated.
+    assert current_user(users_repo, auth_cfg) is None
+    assert AUTH_KEY not in st.session_state
+
+
+def test_current_user_does_not_trust_forged_streamlit_identity(users_repo):
+    doc = users_repo.register("dr_forged", "ClinicalPass#1", role="doctor")
+    st.session_state[AUTH_KEY] = {
+        "user_id": doc.user_id,
+        "username": doc.username,
+        "role": "doctor",
+    }
+
+    assert current_user(users_repo, {"cookie_name": "derma_session"}) is None
+    assert AUTH_KEY not in st.session_state
+
+
 def test_require_role_blocks_unauthenticated_and_wrong_persona(users_repo):
     doc = users_repo.register("dr_guard", "ClinicalPass#1", role="doctor")
 

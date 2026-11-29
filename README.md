@@ -14,6 +14,22 @@ python scripts/run_app.py
 
 The dashboard loads the deployment bundle from `artifacts/baseline/bundles/`, reads evaluation artifacts from `artifacts/baseline/reports/`, and uses `configs/config.yaml` for quality-gate, authentication, and persistence settings. If the bundle or optional reports are missing, the affected workflows show an explanatory state.
 
+## Next.js application
+
+The Next.js App Router frontend in `frontend/` provides the public site, authentication entry, and native workspace. The Python FastAPI adapter reuses the existing authentication, inference, and SQLite persistence services. Keep both processes running in separate terminals (Node.js 20.9 or newer):
+
+```powershell
+python scripts/run_api.py
+```
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. See `docs/NEXTJS_MIGRATION.md` for API configuration, feature mapping, deployment constraints, and verification commands. Streamlit remains available with `python scripts/run_app.py`.
+
 ## Dual Personas & Authentication
 
 On launch, the dashboard presents an authentication gate supporting:

@@ -114,24 +114,29 @@ def current_user(
     users_repo: Optional[UserRepository] = None,
     auth_cfg: Optional[Mapping[str, Any]] = None,
 ) -> Optional[UserRecord]:
-    """Returns the signed-in ``UserRecord``, transparently restoring from browser cookie if present."""
-    existing = st.session_state.get(AUTH_KEY)
-    if isinstance(existing, UserRecord):
-        return existing
-    if isinstance(existing, Mapping):
-        parsed = _session_dict_to_user(existing)
-        if parsed is not None:
-            return parsed
+    """Returns the database-validated user for the current opaque session token.
 
-    if users_repo is not None:
-        cookie_name, _ = _cookie_settings(auth_cfg)
-        raw_token = cookie_store.get(cookie_name)
-        if raw_token:
-            restored = users_repo.resolve_session(raw_token)
-            if restored is not None:
-                st.session_state[AUTH_KEY] = _user_to_session_dict(restored)
-                st.session_state[SESSION_TOKEN_KEY] = raw_token
-                return restored
+    Streamlit session state is useful for UI state, but is not an authentication
+    credential. Resolve the token on every rerun so revoked/expired sessions and
+    changed account roles take effect immediately.
+    """
+    if users_repo is None:
+        st.session_state.pop(AUTH_KEY, None)
+        st.session_state.pop(SESSION_TOKEN_KEY, None)
+        return None
+
+    cookie_name, _ = _cookie_settings(auth_cfg)
+    raw_token = st.session_state.get(SESSION_TOKEN_KEY) or cookie_store.get(cookie_name)
+    if raw_token:
+        restored = users_repo.resolve_session(raw_token)
+        if restored is not None:
+            st.session_state[AUTH_KEY] = _user_to_session_dict(restored)
+            st.session_state[SESSION_TOKEN_KEY] = raw_token
+            return restored
+
+    # Never continue using an identity cached in Streamlit after token failure.
+    st.session_state.pop(AUTH_KEY, None)
+    st.session_state.pop(SESSION_TOKEN_KEY, None)
     return None
 
 
@@ -218,127 +223,150 @@ def render_auth_gate(
     reg_enabled = bool(cfg.get("self_registration_enabled", True))
     allowed_reg_roles = list(cfg.get("self_registration_roles", ["doctor", "ml_reviewer"]))
 
-    st.markdown(
-        '<div class="auth-shell">'
-        '<div class="brand-lockup"><span class="brand-mark">D</span>'
-        '<span class="brand-name">DERMAAI</span></div>'
-        '<div class="auth-kicker">DERMOSCOPY TRIAGE &amp; MODEL AUDIT WORKSTATION</div>'
-        '<h1 class="auth-title">Sign in to workspace</h1>'
-        '<p class="auth-subtitle">Select a 1-click evaluation persona or sign in with your clinical or ML reviewer credentials.</p>'
-        '</div>',
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        '<div class="disclaimer"><strong>Research Prototype</strong>'
-        ' <span>Not a Certified Diagnostic Device. Dermoscopic images only.</span></div>',
-        unsafe_allow_html=True,
-    )
+    with st.container(key="auth-screen"):
+        st.markdown('<span class="auth-screen-marker" aria-hidden="true"></span>', unsafe_allow_html=True)
+        intro_column, form_column = st.columns([1.58, 1], gap="large")
 
-    if users_repo is None:
-        st.error("Authentication database is unavailable. Check persistence configuration.")
-        return
+        with intro_column:
+            with st.container(key="auth-left"):
+                st.markdown(
+                    '<div class="auth-brand">'
+                    '<span class="auth-brand-mark">D</span>'
+                    '<span class="auth-brand-copy"><strong>DermaAI</strong>'
+                    '<small>Dermoscopy Intelligence</small></span></div>'
+                    '<div class="auth-kicker">DERMOSCOPY TRIAGE &amp; MODEL AUDIT WORKSTATION</div>'
+                    '<h1 class="auth-title">Access the Analysis Workspace</h1>'
+                    '<p class="auth-subtitle">Sign in to run dermoscopic analysis, explore model telemetry, and review cases using a dedicated research workspace.</p>',
+                    unsafe_allow_html=True,
+                )
+                st.markdown(
+                    '<div class="disclaimer"><span class="disclaimer-icon" aria-hidden="true">⚗</span>'
+                    '<strong>Research Prototype</strong><span class="disclaimer-divider"></span>'
+                    '<span>Not a certified diagnostic device. Dermoscopic images only.</span></div>',
+                    unsafe_allow_html=True,
+                )
 
-    if demo_enabled:
+                if demo_enabled and users_repo is not None:
+                    st.markdown(
+                        '<div class="section-heading auth-demo-heading"><span>QUICK DEMO ACCESS</span>'
+                        '<small>Zero-friction portfolio preview · pre-configured personas</small></div>',
+                        unsafe_allow_html=True,
+                    )
+                    dcol1, dcol2 = st.columns(2, gap="medium")
+                    with dcol1:
+                        with st.container(key="auth-persona-doctor"):
+                            st.markdown(
+                                '<div class="auth-persona-content">'
+                                '<div class="auth-persona-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4v6a3 3 0 0 0 6 0V4M9 13v2a4 4 0 0 0 8 0v-2a3 3 0 1 0-3-3"/><circle cx="6" cy="3.5" r="1.5"/><circle cx="12" cy="3.5" r="1.5"/></svg></div>'
+                                '<div><div class="role-badge doctor">DOCTOR PERSONA</div>'
+                                '<div class="auth-persona-title">Clinical Triage View</div>'
+                                '<div class="metric-note">Streamlined risk alerts, plain-language triage summary, clinical notes, and personal case history.</div></div>'
+                                '</div>',
+                                unsafe_allow_html=True,
+                            )
+                            if st.button("Enter as Demo Doctor", key="auth_demo_doctor_btn", width="stretch"):
+                                user = users_repo.login_demo("doctor")
+                                sign_in(user, users_repo, cfg)
+                    with dcol2:
+                        with st.container(key="auth-persona-reviewer"):
+                            st.markdown(
+                                '<div class="auth-persona-content">'
+                                '<div class="auth-persona-icon auth-reviewer-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg></div>'
+                                '<div><div class="role-badge ml_reviewer">ML REVIEWER PERSONA</div>'
+                                '<div class="auth-persona-title">Model Telemetry &amp; Audit Queue</div>'
+                                '<div class="metric-note">Full QualityGate &amp; DecisionPolicy traces, cross-case review queue, OOF metrics, and adjudication tools.</div></div>'
+                                '</div>',
+                                unsafe_allow_html=True,
+                            )
+                            if st.button("Enter as Demo ML Reviewer", key="auth_demo_reviewer_btn", width="stretch"):
+                                user = users_repo.login_demo("ml_reviewer")
+                                sign_in(user, users_repo, cfg)
+                    st.markdown(
+                        '<div class="auth-shared-note"><span aria-hidden="true">ⓘ</span>'
+                        'Demo personas are shared accounts for quick evaluation. Cases saved under a demo account are visible to other demo viewers.</div>',
+                        unsafe_allow_html=True,
+                    )
+
+        with form_column:
+            with st.container(border=True, key="auth-panel"):
+                if users_repo is None:
+                    st.error("Authentication database is unavailable. Check persistence configuration.")
+                else:
+                    tab_names = ["Sign in", "Create account"] if reg_enabled and allowed_reg_roles else ["Sign in"]
+                    tabs = st.tabs(tab_names)
+
+                    with tabs[0]:
+                        with st.form("derma_login_form", clear_on_submit=False):
+                            login_username = st.text_input("Username", placeholder="e.g. dr.smith", key="auth_login_username")
+                            login_password = st.text_input("Password", type="password", key="auth_login_password")
+                            login_submitted = st.form_submit_button("Sign in", width="stretch")
+                        if login_submitted:
+                            try:
+                                user = users_repo.authenticate(login_username, login_password)
+                            except AuthenticationError as exc:
+                                st.error(str(exc))
+                            else:
+                                if user is None:
+                                    st.error("Invalid username or password.")
+                                else:
+                                    sign_in(user, users_repo, cfg)
+
+                    if len(tabs) > 1:
+                        with tabs[1]:
+                            with st.form("derma_register_form", clear_on_submit=False):
+                                reg_username = st.text_input(
+                                    "Username",
+                                    placeholder="3-32 lowercase letters, digits, ., _, -",
+                                    key="auth_reg_username",
+                                )
+                                reg_display = st.text_input(
+                                    "Display name (optional)",
+                                    placeholder="e.g. Dr. Priya Sharma",
+                                    key="auth_reg_display_name",
+                                )
+                                reg_role = st.selectbox(
+                                    "Workspace role",
+                                    options=allowed_reg_roles,
+                                    format_func=lambda r: ROLE_DISPLAY_LABELS.get(r, str(r)),
+                                    key="auth_reg_role",
+                                )
+                                reg_password = st.text_input(
+                                    "Password (minimum 8 characters)",
+                                    type="password",
+                                    key="auth_reg_password",
+                                )
+                                reg_confirm = st.text_input(
+                                    "Confirm password",
+                                    type="password",
+                                    key="auth_reg_password_confirm",
+                                )
+                                reg_submitted = st.form_submit_button("Create account & sign in", width="stretch")
+                            if reg_submitted:
+                                if reg_password != reg_confirm:
+                                    st.error("Passwords do not match.")
+                                else:
+                                    try:
+                                        created = users_repo.register(
+                                            username=reg_username,
+                                            password=reg_password,
+                                            role=reg_role,
+                                            display_name=reg_display,
+                                        )
+                                    except (DuplicateUserError, ValueError) as exc:
+                                        st.error(str(exc))
+                                    except Exception as exc:
+                                        st.error(f"Account could not be created: {exc}")
+                                    else:
+                                        sign_in(created, users_repo, cfg)
+
         st.markdown(
-            '<div class="section-heading"><span>QUICK DEMO ACCESS</span>'
-            '<small>Zero-friction portfolio preview · pre-configured personas</small></div>',
+            '<div class="auth-wave-wrap" aria-hidden="true"><svg viewBox="0 0 1600 220" preserveAspectRatio="none">'
+            '<path class="auth-wave auth-wave-teal" d="M-40 132 C170 28 265 193 475 113 S740 44 920 128 1190 204 1370 112 1540 65 1650 120" />'
+            '<path class="auth-wave auth-wave-sand" d="M-50 158 C145 81 286 214 490 150 S770 60 930 147 1195 219 1382 143 1540 104 1650 151" />'
+            '<path class="auth-wave auth-wave-taupe" d="M-50 185 C140 120 285 227 500 178 S750 102 940 177 1195 234 1390 172 1540 138 1650 180" />'
+            '</svg></div>',
             unsafe_allow_html=True,
         )
-        dcol1, dcol2 = st.columns(2)
-        with dcol1:
-            st.markdown(
-                '<div class="surface-card auth-persona-card">'
-                '<div class="role-badge doctor">DOCTOR PERSONA</div>'
-                '<div class="auth-persona-title">Clinical Triage View</div>'
-                '<div class="metric-note">Streamlined risk alerts, plain-language triage summary, clinical notes, and personal case history.</div>'
-                '</div>',
-                unsafe_allow_html=True,
-            )
-            if st.button("Enter as Demo Doctor", key="auth_demo_doctor_btn", width="stretch"):
-                user = users_repo.login_demo("doctor")
-                sign_in(user, users_repo, cfg)
-        with dcol2:
-            st.markdown(
-                '<div class="surface-card auth-persona-card">'
-                '<div class="role-badge ml_reviewer">ML REVIEWER PERSONA</div>'
-                '<div class="auth-persona-title">Model Telemetry &amp; Audit Queue</div>'
-                '<div class="metric-note">Full QualityGate &amp; DecisionPolicy traces, cross-case review queue, OOF metrics, and adjudication tools.</div>'
-                '</div>',
-                unsafe_allow_html=True,
-            )
-            if st.button("Enter as Demo ML Reviewer", key="auth_demo_reviewer_btn", width="stretch"):
-                user = users_repo.login_demo("ml_reviewer")
-                sign_in(user, users_repo, cfg)
-        st.caption(
-            "Demo personas are shared accounts for quick evaluation. Cases saved under a demo account are visible to other demo viewers."
-        )
-
-    tab_names = ["Sign in", "Create account"] if reg_enabled and allowed_reg_roles else ["Sign in"]
-    tabs = st.tabs(tab_names)
-
-    with tabs[0]:
-        with st.form("derma_login_form", clear_on_submit=False):
-            login_username = st.text_input("Username", placeholder="e.g. dr.smith", key="auth_login_username")
-            login_password = st.text_input("Password", type="password", key="auth_login_password")
-            login_submitted = st.form_submit_button("Sign in", width="stretch")
-        if login_submitted:
-            try:
-                user = users_repo.authenticate(login_username, login_password)
-            except AuthenticationError as exc:
-                st.error(str(exc))
-            else:
-                if user is None:
-                    st.error("Invalid username or password.")
-                else:
-                    sign_in(user, users_repo, cfg)
-
-    if len(tabs) > 1:
-        with tabs[1]:
-            with st.form("derma_register_form", clear_on_submit=False):
-                reg_username = st.text_input(
-                    "Username",
-                    placeholder="3-32 lowercase letters, digits, ., _, -",
-                    key="auth_reg_username",
-                )
-                reg_display = st.text_input(
-                    "Display name (optional)",
-                    placeholder="e.g. Dr. Priya Sharma",
-                    key="auth_reg_display_name",
-                )
-                reg_role = st.selectbox(
-                    "Workspace role",
-                    options=allowed_reg_roles,
-                    format_func=lambda r: ROLE_DISPLAY_LABELS.get(r, str(r)),
-                    key="auth_reg_role",
-                )
-                reg_password = st.text_input(
-                    "Password (minimum 8 characters)",
-                    type="password",
-                    key="auth_reg_password",
-                )
-                reg_confirm = st.text_input(
-                    "Confirm password",
-                    type="password",
-                    key="auth_reg_password_confirm",
-                )
-                reg_submitted = st.form_submit_button("Create account & sign in", width="stretch")
-            if reg_submitted:
-                if reg_password != reg_confirm:
-                    st.error("Passwords do not match.")
-                else:
-                    try:
-                        created = users_repo.register(
-                            username=reg_username,
-                            password=reg_password,
-                            role=reg_role,
-                            display_name=reg_display,
-                        )
-                    except (DuplicateUserError, ValueError) as exc:
-                        st.error(str(exc))
-                    except Exception as exc:
-                        st.error(f"Account could not be created: {exc}")
-                    else:
-                        sign_in(created, users_repo, cfg)
 
 
 def render_sidebar_user_card(

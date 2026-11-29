@@ -39,7 +39,7 @@ All data-access rules are enforced inside `HistoryManager` (service layer) in ad
 ## 4. Browser Cookie Session Persistence (`user_sessions`)
 
 - On sign-in, `UserRepository.create_session(user_id, ttl_days=7)` generates a 32-byte `secrets.token_urlsafe(32)` token, stores **only its SHA-256 hex digest** in `user_sessions`, and sets the `derma_session` browser cookie (`SameSite=Lax`, `Path=/`, `Max-Age`).
-- On browser refresh (when `st.session_state["derma_auth_user"]` is empty), `current_user()` reads `st.context.cookies["derma_session"]` and resolves the user via `UserRepository.resolve_session(token)` (requiring `revoked_at IS NULL` and `expires_at > now`).
+- On each app rerun, `current_user()` resolves the opaque token from Streamlit session state or `st.context.cookies["derma_session"]` via `UserRepository.resolve_session(token)` (requiring `revoked_at IS NULL` and `expires_at > now`). Cached identity fields in `st.session_state` are not accepted as credentials; the user and role are refreshed from SQLite.
 - On sign-out, `sign_out()` records a `logout` event in `auth_events`, revokes the token in `user_sessions`, expires the browser cookie (`Max-Age=0`), and clears `st.session_state`.
 
 ## 5. Non-Destructive Annotations (`case_reviews`) & Schema v2 Migration
@@ -51,3 +51,4 @@ All data-access rules are enforced inside `HistoryManager` (service layer) in ad
 
 - **Shared Demo Accounts:** Cases saved while signed into `demo_doctor` or `demo_reviewer` are visible to other viewers using the same demo persona.
 - **Local Research Scope:** Authentication is self-contained inside Streamlit + SQLite and does not integrate external OAuth/OIDC identity providers.
+- **Browser Cookie Limits:** The current cookie is written through browser JavaScript, so it cannot use `HttpOnly`; use HTTPS in deployment and disable demo accounts outside controlled evaluation. Authentication is not independently audited or production certified.

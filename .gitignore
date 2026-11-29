@@ -30,3 +30,10 @@ artifacts/convnext/bundles/*
 _prd_extract/
 .DS_Store
 Thumbs.db
+
+# Next.js frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+frontend/visual-checks/
