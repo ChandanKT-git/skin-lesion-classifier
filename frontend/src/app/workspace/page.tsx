@@ -24,7 +24,14 @@ export default async function WorkspacePage() {
       <>
         <WorkspaceHeader user={null} />
         <main className="document-page page-shell"><section className="document-panel"><h1>Workspace service unavailable</h1><p>Start the DermaAI Python API, then refresh this page. Your sign-in session has not been changed.</p></section></main>
-        <footer className="site-footer page-shell"><span>DermaAI · Dermoscopy Intelligence</span><span>Research use only</span></footer>
+        <footer className="site-footer workspace-footer page-shell">
+          <span className="workspace-footer-brand"><span>DermaAI</span> &middot; Dermoscopy Intelligence Platform</span>
+          <span className="workspace-footer-disclaimer">
+            <i className="ws-footer-dot" aria-hidden="true" />
+            <span className="ws-footer-tag">Research purpose only</span>
+            <span className="ws-footer-sub">&middot; Not a certified diagnostic device</span>
+          </span>
+        </footer>
       </>
     );
   }
@@ -35,7 +42,14 @@ export default async function WorkspacePage() {
       <>
         <WorkspaceHeader user={null} />
         <main className="document-page page-shell"><section className="document-panel"><h1>Workspace could not load</h1><p>The DermaAI service returned an error ({response.status}). Please try again.</p></section></main>
-        <footer className="site-footer page-shell"><span>DermaAI · Dermoscopy Intelligence</span><span>Research use only</span></footer>
+        <footer className="site-footer workspace-footer page-shell">
+          <span className="workspace-footer-brand"><span>DermaAI</span> &middot; Dermoscopy Intelligence Platform</span>
+          <span className="workspace-footer-disclaimer">
+            <i className="ws-footer-dot" aria-hidden="true" />
+            <span className="ws-footer-tag">Research purpose only</span>
+            <span className="ws-footer-sub">&middot; Not a certified diagnostic device</span>
+          </span>
+        </footer>
       </>
     );
   }
@@ -44,7 +58,14 @@ export default async function WorkspacePage() {
   return (
     <>
       <WorkspaceClient initialData={initialData} />
-      <footer className="site-footer page-shell"><span>DermaAI · Dermoscopy Intelligence</span><span>Research use only</span></footer>
+      <footer className="site-footer workspace-footer page-shell">
+        <span className="workspace-footer-brand"><span>DermaAI</span> &middot; Dermoscopy Intelligence Platform</span>
+        <span className="workspace-footer-disclaimer">
+          <i className="ws-footer-dot" aria-hidden="true" />
+          <span className="ws-footer-tag">Research purpose only</span>
+          <span className="ws-footer-sub">&middot; Not a certified diagnostic device</span>
+        </span>
+      </footer>
     </>
   );
 }

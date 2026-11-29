@@ -408,13 +408,28 @@ class UserRepository:
         )
         return int(cursor.lastrowid)
 
-    def list_auth_events(self, limit: int = 200) -> List[Dict[str, Any]]:
+    def list_auth_events(
+        self,
+        limit: int = 200,
+        user_id: Optional[str] = None,
+        username: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         if limit <= 0:
             raise PersistenceError("limit must be positive.")
+        clauses: List[str] = []
+        params: List[Any] = []
+        if user_id:
+            clauses.append("user_id = ?")
+            params.append(user_id)
+        if username:
+            clauses.append("username = ?")
+            params.append(username.strip().lower())
+        where_sql = f"WHERE {' AND '.join(clauses)} " if clauses else ""
+        params.append(int(limit))
         rows = self.db.get_connection().execute(
             "SELECT event_id, user_id, username, event_type, event_at, details_json "
-            "FROM auth_events ORDER BY event_id DESC LIMIT ?",
-            (int(limit),),
+            f"FROM auth_events {where_sql}ORDER BY event_id DESC LIMIT ?",
+            tuple(params),
         ).fetchall()
         return [
             {

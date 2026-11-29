@@ -16,10 +16,12 @@ import {
   Layers3,
   Search,
   ShieldAlert,
+  Stethoscope,
   Trash2,
   UploadCloud,
   X,
 } from "lucide-react";
+import { CustomSelect } from "@/components/custom-select";
 import { WorkspaceHeader } from "@/components/workspace-header";
 
 type Role = "doctor" | "ml_reviewer";
@@ -122,7 +124,6 @@ const classLabels: Record<string, string> = {
   vasc: "Vascular lesion",
 };
 const reviewTags = ["mel_nv_confusion", "borderline_focus", "hair_occlusion", "ruler_or_ink_artifact", "vignette_border", "low_contrast_lesion", "rare_class_underconfidence", "out_of_distribution"];
-const statuses = ["confirmed", "disagree", "uncertain", "excluded"];
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, cache: "no-store" });
@@ -525,51 +526,415 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
         <nav className="workspace-sidebar" aria-label="Workspace sections">
           <div className="workspace-sidebar-label">WORKSPACE</div>
           {nav.map(({ id, title: label, icon: Icon }) => <button className={`workspace-nav-item${section === id ? " is-active" : ""}`} key={id} onClick={() => setSection(id)} type="button" aria-current={section === id ? "page" : undefined}><Icon size={19} strokeWidth={1.8} />{label}</button>)}
-          {canSelectTrack && <div className="ws-track-selector"><div className="ws-track-heading"><span className="ws-track-icon"><Layers3 size={19} /></span><span><strong>{user.role === "doctor" ? "Model bundle" : "Model track"}</strong><small>Active inference configuration</small></span></div><label className="ws-track-label" htmlFor="active-track">SELECTED TRACK</label><select id="active-track" value={track} onChange={(event) => setTrack(event.target.value)}>{tracks.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.label}{item.available ? "" : " · unavailable"}</option>)}</select><div className={`ws-track-status${activeTrack?.available ? " is-ready" : " is-unavailable"}`}><span />{activeTrack?.available ? "Ready for analysis" : "Bundle unavailable"}</div></div>}
+          {canSelectTrack && (
+            <div className="ws-track-selector">
+              <div className="ws-track-heading">
+                <span className="ws-track-icon"><Layers3 size={18} /></span>
+                <span>
+                  <strong>{user.role === "doctor" ? "Model bundle" : "Model track"}</strong>
+                  <small>Active inference configuration</small>
+                </span>
+              </div>
+              <label className="ws-track-label" htmlFor="active-track">SELECTED TRACK</label>
+              <CustomSelect
+                id="active-track"
+                value={track}
+                onChange={setTrack}
+                compact
+                direction="up"
+                options={tracks.map((item) => ({
+                  value: item.id,
+                  label: item.label,
+                  detail: item.architecture,
+                  badge: item.available ? "Ready" : "Missing",
+                  disabled: !item.available,
+                  tone: item.available ? "success" : "danger",
+                }))}
+              />
+              <div className={`ws-track-status${activeTrack?.available ? " is-ready" : " is-unavailable"}`}>
+                <span />
+                {activeTrack?.available ? "Ready for analysis" : "Bundle unavailable"}
+              </div>
+            </div>
+          )}
         </nav>
 
         <section className="workspace-content" aria-live="polite">
-          <div className="workspace-heading-row"><div><span className="section-kicker">{section === "analysis" ? "DERMOSCOPY ANALYSIS" : `DERMOSCOPY WORKSPACE · ${user.role === "doctor" ? "DOCTOR" : "ML REVIEWER"}`}</span><h1>{title}</h1><p>{activeNav.description}</p></div>{user.role === "ml_reviewer" && section === "analysis" && <label className="ws-check-filter"><input type="checkbox" checked={viewAsDoctor} onChange={(event) => setViewAsDoctor(event.target.checked)} /> View as Doctor</label>}</div>
+          <div className="workspace-heading-row">
+            <div>
+              <span className="section-kicker">{section === "analysis" ? "DERMOSCOPY ANALYSIS" : `DERMOSCOPY WORKSPACE · ${user.role === "doctor" ? "DOCTOR" : "ML REVIEWER"}`}</span>
+              <h1>{title}</h1>
+              <p>{activeNav.description}</p>
+            </div>
+            {user.role === "ml_reviewer" && section === "analysis" && (
+              <div className="ws-persona-switcher" role="group" aria-label="Workspace persona preview mode">
+                <span className="ws-persona-switcher-label">VIEW MODE</span>
+                <div className="ws-persona-switcher-pills">
+                  <button
+                    type="button"
+                    className={!viewAsDoctor ? "is-active" : ""}
+                    aria-pressed={!viewAsDoctor}
+                    onClick={() => setViewAsDoctor(false)}
+                  >
+                    <ChartNoAxesCombined size={15} />
+                    ML Reviewer Lab
+                  </button>
+                  <button
+                    type="button"
+                    className={viewAsDoctor ? "is-active is-doctor" : ""}
+                    aria-pressed={viewAsDoctor}
+                    onClick={() => setViewAsDoctor(true)}
+                  >
+                    <Stethoscope size={15} />
+                    View as Doctor
+                    <small>Preview</small>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           {section === "analysis" && <>
             <div className="ws-upload-layout">
               <section className="ws-panel ws-image-panel"><h3><UploadCloud size={18} /> Image analysis</h3>
                 {!file ? <button className={`workspace-dropzone${dragging ? " is-dragging" : ""}`} type="button" onClick={() => inputRef.current?.click()} onDragOver={(event: DragEvent<HTMLButtonElement>) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event: DragEvent<HTMLButtonElement>) => { event.preventDefault(); setDragging(false); acceptFile(event.dataTransfer.files?.[0] ?? null); }}><span className="workspace-upload-icon"><UploadCloud size={31} /></span><strong>Choose or drop a dermoscopic image</strong><span>JPEG or PNG &middot; up to 20 MB &middot; minimum 224 &times; 224 px</span><span className="workspace-choose-button"><FileImage size={16} /> Browse files</span></button> : <div className="ws-selected-block"><div className="ws-selected-layout"><div className="workspace-selected-image">{previewUrl && <Image src={previewUrl} alt="Selected dermoscopic image preview" width={720} height={500} unoptimized />}<button className="workspace-remove-image" type="button" aria-label="Replace image" onClick={() => inputRef.current?.click()}><X size={18} /></button></div><div className="workspace-selected-info"><FileImage size={19} /><span><strong>{file.name}</strong><small>{(file.size / (1024 * 1024)).toFixed(2)} MB &middot; {file.type || "Unknown format"}</small></span></div><button type="button" className="ws-secondary-button ws-replace-button" onClick={() => inputRef.current?.click()}>Replace image</button><div className="ws-image-facts"><div><span>Format</span><strong>{file.type === "image/png" ? "PNG" : file.type === "image/jpeg" ? "JPEG" : "Unknown"}</strong><span className={`ws-fact-status ${file.type === "image/png" || file.type === "image/jpeg" ? "passed" : "pending"}`} aria-label={file.type === "image/png" || file.type === "image/jpeg" ? "Valid format" : "Format pending"}>{file.type === "image/png" || file.type === "image/jpeg" ? <Check size={17} /> : <CircleAlert size={16} />}</span></div><div><span>Size</span><strong>{(file.size / (1024 * 1024)).toFixed(2)} MB</strong><span className={`ws-fact-status ${file.size <= 20_000_000 ? "passed" : "pending"}`} aria-label={file.size <= 20_000_000 ? "Size accepted" : "Size pending"}>{file.size <= 20_000_000 ? <Check size={17} /> : <CircleAlert size={16} />}</span></div><div><span>Resolution</span><strong>{imageDimensions ? `${imageDimensions.width} x ${imageDimensions.height}` : "Pending check"}</strong><span className={`ws-fact-status ${imageDimensions ? "passed" : "pending"}`} aria-label={imageDimensions ? "Resolution checked" : "Resolution pending"}>{imageDimensions ? <Check size={17} /> : <span>Pending</span>}</span></div><div><span>Quality gate</span><strong>{qualityLabel}</strong><span className={`ws-fact-status ${analysis?.quality.passed || qualityCheck?.passed ? "passed" : qualityCheck?.status === "rejected" ? "rejected" : "pending"}`} aria-label={analysis?.quality.passed || qualityCheck?.passed ? "Quality check passed" : qualityCheck?.status === "rejected" ? "Quality review advised" : "Quality check pending"}>{analysis?.quality.passed || qualityCheck?.passed ? <Check size={17} /> : qualityCheck?.status === "rejected" ? <CircleAlert size={16} /> : <span>Pending</span>}</span></div></div></div></div>}
                 <input ref={inputRef} className="workspace-file-input" type="file" accept="image/jpeg,image/png" onChange={selectFile} />
                 {fileError && <p className="workspace-file-error" role="alert">{fileError}</p>}
-                {user.role === "doctor" && <label className="ws-field-label" htmlFor="clinical-note">Clinical note <span>(optional; saved only if you consent)</span></label>}
-                {user.role === "doctor" && <textarea id="clinical-note" className="ws-textarea" rows={4} maxLength={4000} value={clinicalNote} onChange={(event) => setClinicalNote(event.target.value)} placeholder="Add lesion location, clinical history, relevant notes (e.g., duration, changes, prior biopsy)..." />}
+                {user.role === "doctor" || viewAsDoctor ? (
+                  <>
+                    <label className="ws-field-label" htmlFor="clinical-note">Clinical note <span>(optional; saved only if you consent)</span></label>
+                    <textarea id="clinical-note" className="ws-textarea" rows={3} maxLength={4000} value={clinicalNote} onChange={(event) => setClinicalNote(event.target.value)} placeholder="Add lesion location, clinical history, relevant notes (e.g., duration, changes, prior biopsy)..." />
+                  </>
+                ) : (
+                  <div className="ws-preflight-strip" aria-label="Inference lab pipeline specification">
+                    <div><span>Active pipeline</span><strong>{activeTrack?.label ?? track}</strong></div>
+                    <div><span>QualityGate floors</span><strong>Pass &ge; 20.0 &middot; Warn &lt; 35.0</strong></div>
+                    <div><span>Spatial attribution</span><strong>{track === "ensemble" ? "16×16 ViT + 7×7 CNN Grad-CAM" : "Class-discriminative Grad-CAM"}</strong></div>
+                  </div>
+                )}
                 <div className="workspace-analysis-footer"><span><Activity size={17} /> Image is processed for this analysis. Saving a case is optional.</span><button type="button" disabled={!file || analysisBusy || !tracks.find((item) => item.id === track)?.available} className="button button-primary workspace-analyze-button" onClick={() => void runAnalysis()}>{analysisBusy ? "Analyzing..." : "Analyze image"} <ArrowRight size={17} /></button></div>
               </section>
-              <section className="ws-panel ws-results-panel"><div className="ws-results-heading"><h3><ChartNoAxesCombined size={18} /> Analysis results</h3>{analysis && <span className="ws-analysis-complete">Analysis complete</span>}</div>{analysis ? <><AnalysisResultView analysis={analysis} user={user} previewAsDoctor={viewAsDoctor} consent={consent} setConsent={setConsent} onSave={() => void saveAnalysis()} saving={saveBusy}  />{error && <p className="workspace-file-error" role="alert">{error}</p>}</> : analysisBusy ? <div className="ws-results-empty"><Activity size={30} /><h3>Analysis in progress</h3><p>The configured model is processing this image. Results will appear here when inference completes.</p></div> : error ? <div className="ws-results-empty"><ShieldAlert size={30} /><h3>Analysis could not be completed</h3><p role="alert">{error}</p></div> : <div className="ws-results-empty"><div className="ws-results-illustration" aria-hidden="true"><div className="ws-preview-window"><div className="ws-preview-topbar"><i /><i /><i /></div><span className="ws-preview-lesion" /><span className="ws-preview-copy"><i /><i /><i /></span></div></div><h3>Your analysis will appear here</h3><p>Upload a dermoscopic image and click &quot;Analyze image&quot; to view classification results, calibrated confidence, and clinical triage information.</p><aside className="ws-research-note"><ShieldAlert size={21} /><span><strong>Research use only</strong><small>This tool supports research and clinician review. It does not provide a diagnosis or replace professional judgment.</small></span></aside></div>}</section>
+              <section className="ws-panel ws-results-panel"><div className="ws-results-heading"><h3><ChartNoAxesCombined size={18} /> Analysis results</h3>{analysis && <span className="ws-analysis-complete">Analysis complete</span>}</div>{analysis ? <><AnalysisResultView analysis={analysis} user={user} previewAsDoctor={viewAsDoctor} consent={consent} setConsent={setConsent} onSave={() => void saveAnalysis()} saving={saveBusy} />{error && <p className="workspace-file-error" role="alert">{error}</p>}</> : analysisBusy ? <div className="ws-results-empty"><Activity size={30} /><h3>Analysis in progress</h3><p>The configured model is processing this image. Results will appear here when inference completes.</p></div> : error ? <div className="ws-results-empty"><ShieldAlert size={30} /><h3>Analysis could not be completed</h3><p role="alert">{error}</p></div> : <div className="ws-results-empty"><div className="ws-results-illustration" aria-hidden="true"><div className="ws-preview-window"><div className="ws-preview-topbar"><i /><i /><i /></div><span className="ws-preview-lesion" /><span className="ws-preview-copy"><i /><i /><i /></span></div></div><h3>Your analysis will appear here</h3><p>Upload a dermoscopic image and click &quot;Analyze image&quot; to view classification results, calibrated confidence, and clinical triage information.</p><aside className="ws-research-note"><ShieldAlert size={21} /><span><strong>Research use only</strong><small>This tool supports research and clinician review. It does not provide a diagnosis or replace professional judgment.</small></span></aside></div>}</section>
             </div>
-            {user.role === "ml_reviewer" && !viewAsDoctor && analysis && file && <div className="ws-panel ws-comparison"><h3>Compare all available model tracks</h3><p className="ws-muted">Each available reviewer track runs the same image through its configured Python inference pipeline. This can take several minutes.</p><button type="button" className="ws-secondary-button" disabled={compareBusy} onClick={() => void compareTracks()}>{compareBusy ? "Running model tracksâ€¦" : "Run 4-track comparison on this image"}</button>{compareError && <p className="workspace-file-error" role="alert">{compareError}</p>}{comparisons && <div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Model track</th><th>Version</th><th>Top class</th><th>Confidence</th><th>Inconclusive</th><th>Risk flags</th><th>p(mel)</th><th>p(bcc)</th><th>p(akiec)</th><th>Latency</th></tr></thead><tbody>{comparisons.map((item) => <tr key={item.track_id}><th>{item.label}</th>{item.error ? <td colSpan={9}>{item.error}</td> : <><td>{item.model_version}</td><td>{item.predicted_class?.toUpperCase()}</td><td>{formatPercent(item.confidence)}</td><td>{item.inconclusive ? "Yes" : "No"}</td><td>{item.risk_flags?.join(", ") || "â€”"}</td><td>{formatPercent(item.class_probabilities?.mel)}</td><td>{formatPercent(item.class_probabilities?.bcc)}</td><td>{formatPercent(item.class_probabilities?.akiec)}</td><td>{formatNumber(item.latency_ms, 1)} ms</td></>}</tr>)}</tbody></table>{comparisons.length === 0 && <p className="ws-muted">No trained reviewer model bundles are available.</p>}</div>}</div>}
+            {analysis && (
+              <div className="ws-analysis-workbench">
+                <SaliencyPanel saliency={analysis.saliency} role={user.role} previewAsDoctor={viewAsDoctor} />
+                <VisualRagSection visualRag={analysis.visual_rag} role={user.role} previewAsDoctor={viewAsDoctor} />
+                {user.role === "ml_reviewer" && !viewAsDoctor && (analysis.decision_trace || analysis.ensemble_breakdown) && (
+                  <div className="ws-telemetry-grid">
+                    {analysis.decision_trace && (
+                      <section className="ws-panel ws-telemetry-panel">
+                        <div className="ws-saliency-header">
+                          <div>
+                            <h4>DecisionPolicy rule trace</h4>
+                            <p>Exact threshold comparisons executed by the calibrated triage policy.</p>
+                          </div>
+                          <span className="ws-saliency-badge">Policy Trace</span>
+                        </div>
+                        <div className="ws-table-wrap">
+                          <table className="ws-data-table">
+                            <thead><tr><th>Rule</th><th>Target</th><th>Calibrated prob</th><th>Threshold</th><th>Triggered</th><th>Outcome</th></tr></thead>
+                            <tbody>
+                              {analysis.decision_trace.rules.map((rule, index) => (
+                                <tr key={`${rule.rule}-${index}`}>
+                                  <th>{rule.rule}</th>
+                                  <td>{rule.target.toUpperCase()}</td>
+                                  <td>{rule.probability.toFixed(4)}</td>
+                                  <td>{rule.operator} {rule.threshold.toFixed(4)}</td>
+                                  <td>{rule.triggered ? "Yes" : "No"}</td>
+                                  <td>{rule.effect}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </section>
+                    )}
+                    {analysis.ensemble_breakdown && (
+                      <section className="ws-panel ws-telemetry-panel">
+                        <div className="ws-saliency-header">
+                          <div>
+                            <h4>ViT &amp; CNN late-fusion branch telemetry</h4>
+                            <p>Per-architecture calibrated probabilities prior to 0.50 / 0.50 soft voting.</p>
+                          </div>
+                          <span className="ws-saliency-badge">
+                            {analysis.ensemble_breakdown.top1_agreement ? "Branches Agree" : "Branch Divergence"} &middot; JS {formatNumber(analysis.ensemble_breakdown.js_divergence_bits, 4)} bits
+                          </span>
+                        </div>
+                        <div className="ws-saliency-metrics">
+                          <div><span>DINOv2-LoRA (ViT)</span><strong>{String(analysis.ensemble_breakdown.vit_predicted_class ?? "").toUpperCase()} ({formatPercent(analysis.ensemble_breakdown.vit_confidence)})</strong></div>
+                          <div><span>ConvNeXt-Tiny (CNN)</span><strong>{String(analysis.ensemble_breakdown.cnn_predicted_class ?? "").toUpperCase()} ({formatPercent(analysis.ensemble_breakdown.cnn_confidence)})</strong></div>
+                          <div><span>Blend weights</span><strong>{formatNumber(analysis.ensemble_breakdown.vit_weight, 2)} ViT / {formatNumber(analysis.ensemble_breakdown.cnn_weight, 2)} CNN</strong></div>
+                          <div><span>JS divergence</span><strong>{formatNumber(analysis.ensemble_breakdown.js_divergence_bits, 4)} bits</strong></div>
+                        </div>
+                      </section>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {user.role === "ml_reviewer" && !viewAsDoctor && analysis && file && <div className="ws-panel ws-comparison"><h3>Compare all available model tracks</h3><p className="ws-muted">Each available reviewer track runs the same image through its configured Python inference pipeline. This can take several minutes.</p><button type="button" className="ws-secondary-button" disabled={compareBusy} onClick={() => void compareTracks()}>{compareBusy ? "Running model tracks…" : "Run 4-track comparison on this image"}</button>{compareError && <p className="workspace-file-error" role="alert">{compareError}</p>}{comparisons && <div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Model track</th><th>Version</th><th>Top class</th><th>Confidence</th><th>Inconclusive</th><th>Risk flags</th><th>p(mel)</th><th>p(bcc)</th><th>p(akiec)</th><th>Latency</th></tr></thead><tbody>{comparisons.map((item) => <tr key={item.track_id}><th>{item.label}</th>{item.error ? <td colSpan={9}>{item.error}</td> : <><td>{item.model_version}</td><td>{item.predicted_class?.toUpperCase()}</td><td>{formatPercent(item.confidence)}</td><td>{item.inconclusive ? "Yes" : "No"}</td><td>{item.risk_flags?.join(", ") || "—"}</td><td>{formatPercent(item.class_probabilities?.mel)}</td><td>{formatPercent(item.class_probabilities?.bcc)}</td><td>{formatPercent(item.class_probabilities?.akiec)}</td><td>{formatNumber(item.latency_ms, 1)} ms</td></>}</tr>)}</tbody></table>{comparisons.length === 0 && <p className="ws-muted">No trained reviewer model bundles are available.</p>}</div>}</div>}
           </>}
 
           {section === "cases" && <>
-            <div className="workspace-section-title"><div><span className="workspace-eyebrow">{user.role === "doctor" ? "PERSONAL CASE HISTORY" : "CROSS-CASE AUDIT QUEUE"}</span><h2>{user.role === "doctor" ? "Your saved cases" : "Consent-saved cases"}</h2></div>{user.role === "ml_reviewer" && <a className="ws-secondary-button" href={`/api/cases/export.csv?${exportParams.toString()}`}><Download size={16} /> Export filtered CSV</a>}</div>
-            <p className="workspace-description">{user.role === "doctor" ? "Only cases saved to your account are shown. Records follow the configured retention period." : "Review and adjudicate saved cases. Clinical notes are read-only; review entries append to the audit record."}</p>
-            <div className="ws-case-summary">{cases?.summary && Object.entries(cases.summary).filter(([key, value]) => typeof value === "number" && ["total", "high_risk", "inconclusive", "unreviewed"].includes(key)).map(([key, value]) => <span key={key}><strong>{value as number}</strong>{key.replaceAll("_", " ")}</span>)}</div>
-            <div className="ws-filters">
-              <label><span>Search</span><span className="ws-search"><Search size={15} /><input value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })} placeholder="Case ID, class, notesâ€¦" /></span></label>
-              <label><span>Class</span><select value={filters.class_filter} onChange={(event) => setFilters({ ...filters, class_filter: event.target.value })}><option value="">All classes</option>{["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"].map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-              <label><span>From</span><input type="date" value={filters.start_date} onChange={(event) => setFilters({ ...filters, start_date: event.target.value })} /></label>
-              <label><span>Through</span><input type="date" value={filters.end_date} onChange={(event) => setFilters({ ...filters, end_date: event.target.value })} /></label>
-              <label><span>Confidence minimum</span><input type="number" min="0" max="1" step="0.01" value={filters.min_confidence} onChange={(event) => setFilters({ ...filters, min_confidence: event.target.value })} /></label>
-              <label><span>Confidence maximum</span><input type="number" min="0" max="1" step="0.01" value={filters.max_confidence} onChange={(event) => setFilters({ ...filters, max_confidence: event.target.value })} /></label>
-              <label><span>Model version</span><input value={filters.model_version} onChange={(event) => setFilters({ ...filters, model_version: event.target.value })} placeholder="Any model" /></label>
-              <label><span>Risk flag</span><select value={filters.risk_flag} onChange={(event) => setFilters({ ...filters, risk_flag: event.target.value })}><option value="">Any risk flag</option>{["mel", "bcc", "akiec"].map((item) => <option key={item} value={item}>{item.toUpperCase()}</option>)}</select></label>
-              {user.role === "ml_reviewer" && <label><span>Review status</span><select value={filters.review_status} onChange={(event) => setFilters({ ...filters, review_status: event.target.value })}><option value="">All statuses</option><option value="unreviewed">Unreviewed</option>{statuses.map((value) => <option key={value}>{value}</option>)}</select></label>}
-              {user.role === "ml_reviewer" && <label><span>Owner</span><input value={filters.owner_username} onChange={(event) => setFilters({ ...filters, owner_username: event.target.value })} placeholder="Username" /></label>}
-              <label><span>Result</span><select value={filters.inconclusive} onChange={(event) => setFilters({ ...filters, inconclusive: event.target.value })}><option value="">All results</option><option value="true">Inconclusive only</option><option value="false">Confident only</option></select></label>
-              <label className="ws-check-filter"><input type="checkbox" checked={filters.risk_only} onChange={(event) => setFilters({ ...filters, risk_only: event.target.checked })} /> High-risk only</label>
-              {user.role === "ml_reviewer" && <label className="ws-check-filter"><input type="checkbox" checked={filters.quality_warning} onChange={(event) => setFilters({ ...filters, quality_warning: event.target.checked })} /> Quality warning</label>}
-              {user.role === "ml_reviewer" && <label className="ws-check-filter"><input type="checkbox" checked={filters.priority_sort} onChange={(event) => setFilters({ ...filters, priority_sort: event.target.checked })} /> Prioritize unreviewed &amp; high-risk</label>}
-              <button className="ws-secondary-button" type="button" onClick={() => { setPage(1); setAppliedFilters({ ...filters }); }}>Apply filters</button>
+            <div className="workspace-section-title">
+              <div>
+                <span className="workspace-eyebrow">{user.role === "doctor" ? "PERSONAL CASE HISTORY" : "CROSS-CASE AUDIT QUEUE"}</span>
+                <h2>{user.role === "doctor" ? "Your saved cases" : "Consent-saved cases"}</h2>
+              </div>
+              {user.role === "ml_reviewer" && (
+                <a className="ws-secondary-button ws-export-button" href={`/api/cases/export.csv?${exportParams.toString()}`}>
+                  <Download size={16} /> Export filtered CSV
+                </a>
+              )}
             </div>
+            <p className="workspace-description">
+              {user.role === "doctor"
+                ? "Only cases saved to your account are shown. Records follow the configured 90-day retention period."
+                : "Review and adjudicate consent-saved cases across workspace users. Clinical notes are read-only; adjudications append to the immutable audit record."}
+            </p>
+
+            {cases?.summary && (
+              <div className="ws-case-summary">
+                {[
+                  { key: "total", label: "Total Saved Cases", detail: "Consent-saved records in scope", tone: "neutral" },
+                  { key: "high_risk", label: "High-Risk Flagged", detail: "Crossed mel / bcc / akiec cutoff", tone: "danger" },
+                  { key: "inconclusive", label: "Inconclusive Triage", detail: "Below global confidence floor", tone: "warn" },
+                  { key: "unreviewed", label: "Needs ML Review", detail: "Awaiting reviewer adjudication", tone: "accent" },
+                ]
+                  .filter((item) => typeof (cases.summary as JsonObject)[item.key] === "number")
+                  .map((item) => (
+                    <article className={`ws-summary-kpi is-${item.tone}`} key={item.key}>
+                      <span>{item.label}</span>
+                      <strong>{Number((cases.summary as JsonObject)[item.key]).toLocaleString()}</strong>
+                      <small>{item.detail}</small>
+                    </article>
+                  ))}
+              </div>
+            )}
+
+            <section className="ws-filters-panel" aria-label="Case queue filters">
+              <div className="ws-filters-header">
+                <div>
+                  <span className="ws-workbench-kicker">FILTER &amp; PRIORITIZE QUEUE</span>
+                  <h3>Case Search &amp; Audit Filters</h3>
+                </div>
+                <div className="ws-filters-actions">
+                  <button
+                    className="ws-secondary-button"
+                    type="button"
+                    onClick={() => {
+                      const reset = {
+                        search: "", class_filter: "", review_status: "", owner_username: "",
+                        risk_only: false, inconclusive: "", quality_warning: false,
+                        start_date: "", end_date: "", min_confidence: "", max_confidence: "",
+                        model_version: "", risk_flag: "", priority_sort: true,
+                      };
+                      setFilters(reset);
+                      setAppliedFilters(reset);
+                      setPage(1);
+                    }}
+                  >
+                    Reset
+                  </button>
+                  <button
+                    className="button button-primary ws-apply-filters-btn"
+                    type="button"
+                    onClick={() => { setPage(1); setAppliedFilters({ ...filters }); }}
+                  >
+                    Apply filters
+                  </button>
+                </div>
+              </div>
+
+              <div className="ws-filters-grid">
+                <label className="ws-filter-field is-search">
+                  <span>Search keywords</span>
+                  <div className="ws-search-box">
+                    <Search size={16} />
+                    <input
+                      type="text"
+                      value={filters.search}
+                      onChange={(event) => setFilters({ ...filters, search: event.target.value })}
+                      placeholder="Case ID, predicted class, or clinical notes…"
+                    />
+                  </div>
+                </label>
+
+                <div className="ws-filter-field">
+                  <span>Predicted class</span>
+                  <CustomSelect
+                    value={filters.class_filter}
+                    onChange={(value) => setFilters({ ...filters, class_filter: value })}
+                    options={[
+                      { value: "", label: "All lesion classes", badge: "7" },
+                      ...["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"].map((item) => ({
+                        value: item,
+                        label: classLabels[item],
+                        badge: item.toUpperCase(),
+                        tone: (["mel", "bcc", "akiec"].includes(item) ? "danger" : "default") as "danger" | "default",
+                      })),
+                    ]}
+                  />
+                </div>
+
+                <div className="ws-filter-field">
+                  <span>High-risk flag</span>
+                  <CustomSelect
+                    value={filters.risk_flag}
+                    onChange={(value) => setFilters({ ...filters, risk_flag: value })}
+                    options={[
+                      { value: "", label: "Any high-risk flag" },
+                      { value: "mel", label: "Melanoma", badge: "MEL", tone: "danger" },
+                      { value: "bcc", label: "Basal cell carcinoma", badge: "BCC", tone: "danger" },
+                      { value: "akiec", label: "Actinic keratosis", badge: "AKIEC", tone: "warn" },
+                    ]}
+                  />
+                </div>
+
+                <div className="ws-filter-field">
+                  <span>Triage certainty</span>
+                  <CustomSelect
+                    value={filters.inconclusive}
+                    onChange={(value) => setFilters({ ...filters, inconclusive: value })}
+                    options={[
+                      { value: "", label: "All triage results" },
+                      { value: "true", label: "Inconclusive only", badge: "< floor", tone: "warn" },
+                      { value: "false", label: "Confident only", badge: "≥ floor", tone: "success" },
+                    ]}
+                  />
+                </div>
+
+                {user.role === "ml_reviewer" && (
+                  <div className="ws-filter-field">
+                    <span>Review status</span>
+                    <CustomSelect
+                      value={filters.review_status}
+                      onChange={(value) => setFilters({ ...filters, review_status: value })}
+                      options={[
+                        { value: "", label: "All review statuses" },
+                        { value: "unreviewed", label: "Unreviewed", badge: "Pending", tone: "warn" },
+                        { value: "confirmed", label: "Confirmed", tone: "success" },
+                        { value: "disagree", label: "Disagree", tone: "danger" },
+                        { value: "uncertain", label: "Uncertain", tone: "warn" },
+                        { value: "excluded", label: "Excluded" },
+                      ]}
+                    />
+                  </div>
+                )}
+
+                <div className="ws-filter-field">
+                  <span>Model version</span>
+                  <CustomSelect
+                    value={filters.model_version}
+                    onChange={(value) => setFilters({ ...filters, model_version: value })}
+                    options={[
+                      { value: "", label: "All model tracks" },
+                      { value: "0.1.0-ensemble", label: "ViT + CNN Ensemble", badge: "0.1.0-ensemble" },
+                      { value: "0.1.0-lora", label: "DINOv2-LoRA", badge: "0.1.0-lora" },
+                      { value: "0.1.0-convnext", label: "ConvNeXt-Tiny", badge: "0.1.0-convnext" },
+                      { value: "0.1.0-baseline", label: "DINOv2 Baseline", badge: "0.1.0-baseline" },
+                    ]}
+                  />
+                </div>
+
+                <label className="ws-filter-field">
+                  <span>Date from</span>
+                  <input type="date" value={filters.start_date} onChange={(event) => setFilters({ ...filters, start_date: event.target.value })} />
+                </label>
+
+                <label className="ws-filter-field">
+                  <span>Date through</span>
+                  <input type="date" value={filters.end_date} onChange={(event) => setFilters({ ...filters, end_date: event.target.value })} />
+                </label>
+
+                <label className="ws-filter-field">
+                  <span>Min confidence (0–1)</span>
+                  <input type="number" min="0" max="1" step="0.05" placeholder="0.00" value={filters.min_confidence} onChange={(event) => setFilters({ ...filters, min_confidence: event.target.value })} />
+                </label>
+
+                <label className="ws-filter-field">
+                  <span>Max confidence (0–1)</span>
+                  <input type="number" min="0" max="1" step="0.05" placeholder="1.00" value={filters.max_confidence} onChange={(event) => setFilters({ ...filters, max_confidence: event.target.value })} />
+                </label>
+
+                {user.role === "ml_reviewer" && (
+                  <label className="ws-filter-field">
+                    <span>Case owner</span>
+                    <input type="text" value={filters.owner_username} onChange={(event) => setFilters({ ...filters, owner_username: event.target.value })} placeholder="e.g. demo_doctor" />
+                  </label>
+                )}
+              </div>
+
+              <div className="ws-filter-toggles-row">
+                <span className="ws-toolbar-label">Quick filters:</span>
+                <label className={`ws-toggle-chip${filters.risk_only ? " is-checked" : ""}`}>
+                  <input type="checkbox" checked={filters.risk_only} onChange={(event) => setFilters({ ...filters, risk_only: event.target.checked })} />
+                  <span>High-risk flagged only</span>
+                </label>
+                {user.role === "ml_reviewer" && (
+                  <label className={`ws-toggle-chip${filters.quality_warning ? " is-checked" : ""}`}>
+                    <input type="checkbox" checked={filters.quality_warning} onChange={(event) => setFilters({ ...filters, quality_warning: event.target.checked })} />
+                    <span>Borderline focus warning (&lt;35)</span>
+                  </label>
+                )}
+                {user.role === "ml_reviewer" && (
+                  <label className={`ws-toggle-chip${filters.priority_sort ? " is-checked" : ""}`}>
+                    <input type="checkbox" checked={filters.priority_sort} onChange={(event) => setFilters({ ...filters, priority_sort: event.target.checked })} />
+                    <span>Prioritize unreviewed &amp; high-risk first</span>
+                  </label>
+                )}
+              </div>
+            </section>
+
             {dataError && <p className="workspace-file-error" role="alert">{dataError}</p>}
-            {dataBusy && <p className="ws-muted">Loading caseâ€¦</p>}
-            {casesLoading ? <div className="ws-queue-loading" role="status" aria-live="polite"><span><Activity size={16} /> Loading case queue</span>{[0, 1, 2].map((row) => <i key={row} />)}</div> : <div className="ws-case-list">{cases?.cases.map((record) => <button type="button" className={`ws-case-row${resultDetails?.case.prediction_id === record.prediction_id ? " selected" : ""}`} key={record.prediction_id} onClick={() => void openCase(record.prediction_id)}><span className="ws-case-class"><strong>{className(record.predicted_class)}</strong><small>{new Date(record.created_at).toLocaleString()} Â· {record.prediction_id.slice(0, 12)}</small></span><span className="ws-case-confidence">{formatPercent(record.confidence)}{record.inconclusive && <small>Inconclusive</small>}</span><span className="ws-case-flags">{record.risk_flags.length ? record.risk_flags.map((flag) => <b key={flag}>{flag.toUpperCase()}</b>) : <small>No risk flag</small>}</span>{user.role === "ml_reviewer" && <span className="ws-status-badge">{record.review_status || "unreviewed"}</span>}<ArrowRight size={16} /></button>)}</div>}
-            {cases && <div className="ws-pagination"><button className="ws-secondary-button" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</button><span>Page {cases.page} of {cases.pages} Â· {cases.total} case(s)</span><button className="ws-secondary-button" disabled={page >= cases.pages} onClick={() => setPage((current) => current + 1)}>Next</button></div>}
+            {dataBusy && <p className="ws-muted">Loading case details…</p>}
+            {casesLoading ? (
+              <div className="ws-queue-loading" role="status" aria-live="polite">
+                <span><Activity size={16} /> Loading case queue…</span>
+                {[0, 1, 2].map((row) => <i key={row} />)}
+              </div>
+            ) : (
+              <div className="ws-case-list">
+                {cases?.cases.map((record) => (
+                  <button
+                    type="button"
+                    className={`ws-case-row${resultDetails?.case.prediction_id === record.prediction_id ? " selected" : ""}`}
+                    key={record.prediction_id}
+                    onClick={() => void openCase(record.prediction_id)}
+                  >
+                    <span className="ws-case-class">
+                      <strong>{className(record.predicted_class)}</strong>
+                      <small>
+                        {new Date(record.created_at).toLocaleString()} &middot; Case <code>{record.prediction_id.slice(0, 12)}</code>
+                        {user.role === "ml_reviewer" && record.owner_username ? ` · @${record.owner_username}` : ""}
+                      </small>
+                    </span>
+                    <span className="ws-case-confidence">
+                      <strong>{formatPercent(record.confidence)}</strong>
+                      <small>{record.inconclusive ? "Inconclusive" : "Calibrated"}</small>
+                    </span>
+                    <span className="ws-case-flags">
+                      {record.risk_flags.length
+                        ? record.risk_flags.map((flag) => <b key={flag}>HIGH-RISK: {flag.toUpperCase()}</b>)
+                        : <small>No high-risk flag</small>}
+                    </span>
+                    {user.role === "ml_reviewer" && (
+                      <span className={`ws-status-badge status-${record.review_status || "unreviewed"}`}>
+                        {record.review_status || "unreviewed"}
+                      </span>
+                    )}
+                    <ArrowRight size={17} />
+                  </button>
+                ))}
+              </div>
+            )}
+            {cases && (
+              <div className="ws-pagination">
+                <button className="ws-secondary-button" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</button>
+                <span><strong>Page {cases.page} of {cases.pages}</strong> &middot; {cases.total} matching case(s)</span>
+                <button className="ws-secondary-button" disabled={page >= cases.pages} onClick={() => setPage((current) => current + 1)}>Next</button>
+              </div>
+            )}
             {cases && cases.cases.length === 0 && <div className="ws-empty"><FolderClock size={26} /><strong>No saved cases match these filters</strong><span>Cases appear here after explicit consent to save an analysis.</span></div>}
             {resultDetails && <CaseDetailView details={resultDetails} user={user} onNote={submitClinicalNote} clinicalText={clinicalText} setClinicalText={setClinicalText} onDelete={() => void deleteCase()} deleteConfirmed={deleteConfirmed} setDeleteConfirmed={setDeleteConfirmed} reviewStatus={reviewStatus} setReviewStatus={setReviewStatus} reviewLabel={reviewLabel} setReviewLabel={setReviewLabel} failureTags={failureTags} toggleReviewTag={toggleReviewTag} reviewNotes={reviewNotes} setReviewNotes={setReviewNotes} onReview={submitReview} busy={dataBusy} message={actionMessage} />}
           </>}
@@ -594,63 +959,86 @@ function SaliencyPanel({ saliency, role, previewAsDoctor }: { saliency?: Salienc
       ? `High-risk alert: ${className(saliency.secondary.target_class)} (${formatPercent(saliency.secondary.target_probability)})`
       : `Differential #2: ${className(saliency.secondary.target_class)} (${formatPercent(saliency.secondary.target_probability)})`)
     : null;
+  const cosSim = activeMap.spatial_cosine_similarity;
+  const consensusTier = cosSim !== null
+    ? (cosSim >= 0.70 ? "High spatial agreement" : "Complementary spatial focus")
+    : "Single-branch attribution";
 
   return (
-    <section className="ws-saliency" aria-label="Grad-CAM spatial attribution">
-      <div className="ws-saliency-header">
-        <div>
-          <h4>{isReviewer ? "Grad-CAM spatial attribution & ViT/CNN branch decomposition" : "Visual focus & dermoscopic saliency (Grad-CAM)"}</h4>
-          <p>
-            {isReviewer
-              ? (saliency.is_ensemble
-                ? "DINOv2-LoRA (16×16 patch Grad-CAM + Token-CAM) · ConvNeXt-Tiny (7×7 Stage-3 Grad-CAM) · 0.50/0.50 late fusion."
-                : `Class-discriminative spatial activation (${saliency.method ?? "Grad-CAM"}).`)
-              : "Highlights spatial regions contributing most to the model's score on the 224×224 analysis field. Not a lesion segmentation boundary."}
-          </p>
+    <section className="ws-panel ws-saliency" aria-label="Grad-CAM spatial attribution">
+      <header className="ws-workbench-header">
+        <div className="ws-workbench-title-group">
+          <span className="ws-workbench-icon"><Layers3 size={19} /></span>
+          <div>
+            <span className="ws-workbench-kicker">
+              {isReviewer ? "SPATIAL ATTRIBUTION · ARCHITECTURAL DECOMPOSITION" : "EXPLAINABLE AI · SPATIAL FOCUS MAP"}
+            </span>
+            <h3>
+              {isReviewer
+                ? "Grad-CAM Spatial Attribution & ViT / CNN Branch Decomposition"
+                : "Visual Focus & Dermoscopic Saliency (Grad-CAM)"}
+            </h3>
+            <p>
+              {isReviewer
+                ? (saliency.is_ensemble
+                  ? "DINOv2-LoRA (16×16 patch Grad-CAM + Token-CAM) · ConvNeXt-Tiny (7×7 Stage-3 Grad-CAM) · 0.50 / 0.50 late fusion."
+                  : `Class-discriminative spatial activation using ${saliency.method ?? "Grad-CAM"} on the 224 × 224 evaluated field.`)
+                : "Highlights spatial regions contributing most to the model's score on the 224 × 224 analysis field. Not a lesion segmentation boundary."}
+            </p>
+          </div>
         </div>
         <span className="ws-saliency-badge">{saliency.is_ensemble ? "ViT + CNN Grad-CAM" : "Grad-CAM"}</span>
-      </div>
+      </header>
 
       {saliency.secondary && secondaryLabel && (
-        <div className="ws-saliency-tabs" role="tablist" aria-label="Attributed class selector">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeMap === saliency.primary}
-            className={activeMap === saliency.primary ? "is-active" : ""}
-            onClick={() => setTargetSlot("primary")}
-          >
-            Primary: {className(saliency.primary.target_class)} ({formatPercent(saliency.primary.target_probability)})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeMap === saliency.secondary}
-            className={activeMap === saliency.secondary ? "is-active" : ""}
-            onClick={() => setTargetSlot("secondary")}
-          >
-            {secondaryLabel}
-          </button>
+        <div className="ws-saliency-toolbar">
+          <span className="ws-toolbar-label">Inspect spatial focus</span>
+          <div className="ws-saliency-tabs" role="tablist" aria-label="Attributed class selector">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeMap === saliency.primary}
+              className={activeMap === saliency.primary ? "is-active" : ""}
+              onClick={() => setTargetSlot("primary")}
+            >
+              <span className="ws-tab-dot is-primary" aria-hidden="true" />
+              <span className="ws-tab-role">Primary</span>
+              <span className="ws-tab-name">{className(saliency.primary.target_class)}</span>
+              <code className="ws-tab-prob">{formatPercent(saliency.primary.target_probability)}</code>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeMap === saliency.secondary}
+              className={activeMap === saliency.secondary ? "is-active" : ""}
+              onClick={() => setTargetSlot("secondary")}
+            >
+              <span className={`ws-tab-dot ${saliency.secondary.role_label === "competing_high_risk" ? "is-danger" : "is-secondary"}`} aria-hidden="true" />
+              <span className="ws-tab-role">{saliency.secondary.role_label === "competing_high_risk" ? "High-risk alert" : "Differential #2"}</span>
+              <span className="ws-tab-name">{className(saliency.secondary.target_class)}</span>
+              <code className="ws-tab-prob">{formatPercent(saliency.secondary.target_probability)}</code>
+            </button>
+          </div>
         </div>
       )}
 
       {isReviewer && (
         <div className="ws-saliency-metrics">
-          <div><span>Attributed class</span><strong>{activeMap.target_class.toUpperCase()} ({formatPercent(activeMap.target_probability)})</strong></div>
-          <div><span>Hotspot area (&ge;0.50)</span><strong>{formatPercent(activeMap.focus_area_ratio)}</strong></div>
+          <div><span>Attributed class</span><strong>{activeMap.target_class.toUpperCase()} <em>{formatPercent(activeMap.target_probability)}</em></strong></div>
+          <div><span>Hotspot area (&ge;0.50)</span><strong>{formatPercent(activeMap.focus_area_ratio)} <em>of field</em></strong></div>
           <div>
-            <span>{saliency.is_ensemble ? "ViT–CNN spatial cosine" : "Native grid"}</span>
+            <span>{saliency.is_ensemble ? "ViT–CNN spatial cosine" : "Native resolution"}</span>
             <strong>
               {saliency.is_ensemble && activeMap.spatial_cosine_similarity !== null
-                ? formatNumber(activeMap.spatial_cosine_similarity, 4)
+                ? <>{formatNumber(activeMap.spatial_cosine_similarity, 4)} <em>({formatPercent(activeMap.spatial_cosine_similarity)})</em></>
                 : (saliency.vit_grid_size ? `${saliency.vit_grid_size[0]}×${saliency.vit_grid_size[1]} patches` : saliency.cnn_grid_size ? `${saliency.cnn_grid_size[0]}×${saliency.cnn_grid_size[1]} cells` : "224×224")}
             </strong>
           </div>
           <div>
-            <span>{saliency.is_ensemble ? "ViT–CNN hotspot IoU" : "Peak (x, y)"}</span>
+            <span>{saliency.is_ensemble ? "ViT–CNN hotspot IoU" : "Peak activation (x, y)"}</span>
             <strong>
               {saliency.is_ensemble && activeMap.hotspot_iou !== null
-                ? formatNumber(activeMap.hotspot_iou, 4)
+                ? <>{formatNumber(activeMap.hotspot_iou, 4)} <em>(&ge;50% mask)</em></>
                 : `(${activeMap.peak_xy.x.toFixed(2)}, ${activeMap.peak_xy.y.toFixed(2)})`}
             </strong>
           </div>
@@ -660,41 +1048,223 @@ function SaliencyPanel({ saliency, role, previewAsDoctor }: { saliency?: Salienc
       {isReviewer && saliency.is_ensemble && activeMap.vit_overlay_url && activeMap.cnn_overlay_url ? (
         <div className="ws-saliency-grid is-three">
           <figure className="ws-saliency-card">
+            <div className="ws-saliency-card-top">
+              <span className="ws-saliency-chip">Branch 1 &middot; ViT-LoRA</span>
+              <code>16 &times; 16 grid</code>
+            </div>
             <Image src={activeMap.vit_overlay_url} alt={`DINOv2-LoRA 16x16 patch Grad-CAM for ${activeMap.target_class}`} width={224} height={224} unoptimized />
-            <figcaption><strong>DINOv2-LoRA (ViT branch)</strong><small>16×16 patch Grad-CAM + Token-CAM</small></figcaption>
-          </figure>
-          <figure className="ws-saliency-card">
-            <Image src={activeMap.cnn_overlay_url} alt={`ConvNeXt-Tiny 7x7 spatial Grad-CAM for ${activeMap.target_class}`} width={224} height={224} unoptimized />
-            <figcaption><strong>ConvNeXt-Tiny (CNN branch)</strong><small>7×7 Stage-3 spatial Grad-CAM</small></figcaption>
-          </figure>
-          <figure className="ws-saliency-card">
-            <Image src={activeMap.fused_overlay_url} alt={`Late-fusion consensus Grad-CAM for ${activeMap.target_class}`} width={224} height={224} unoptimized />
-            <figcaption><strong>Late-Fusion Consensus (0.50 / 0.50)</strong><small>Peak ({activeMap.peak_xy.x.toFixed(2)}, {activeMap.peak_xy.y.toFixed(2)}) &middot; contour &ge; 55%</small></figcaption>
-          </figure>
-        </div>
-      ) : (
-        <div className="ws-saliency-grid is-two">
-          <figure className="ws-saliency-card">
-            <Image src={saliency.crop_image_url} alt="Evaluated 224x224 center-cropped dermoscopic field" width={224} height={224} unoptimized />
-            <figcaption><strong>Evaluated 224 &times; 224 field</strong><small>Center-cropped dermoscopic input</small></figcaption>
-          </figure>
-          <figure className="ws-saliency-card">
-            <Image src={activeMap.fused_overlay_url} alt={`Grad-CAM focus overlay for ${activeMap.target_class}`} width={224} height={224} unoptimized />
             <figcaption>
-              <strong>{saliency.is_ensemble ? "ViT + CNN consensus focus map" : "Grad-CAM focus overlay"}</strong>
-              <small>{className(activeMap.target_class)} &middot; hotspot covers {formatPercent(activeMap.focus_area_ratio)} of field</small>
+              <strong>DINOv2-LoRA (ViT-S/14)</strong>
+              <small>Last-block Grad-CAM + Token-CAM projection</small>
+            </figcaption>
+          </figure>
+          <figure className="ws-saliency-card">
+            <div className="ws-saliency-card-top">
+              <span className="ws-saliency-chip">Branch 2 &middot; ConvNeXt</span>
+              <code>7 &times; 7 grid</code>
+            </div>
+            <Image src={activeMap.cnn_overlay_url} alt={`ConvNeXt-Tiny 7x7 spatial Grad-CAM for ${activeMap.target_class}`} width={224} height={224} unoptimized />
+            <figcaption>
+              <strong>ConvNeXt-Tiny (7&times;7 CNN)</strong>
+              <small>Stage-3 depthwise convolutional Grad-CAM</small>
+            </figcaption>
+          </figure>
+          <figure className="ws-saliency-card is-highlighted">
+            <div className="ws-saliency-card-top">
+              <span className="ws-saliency-chip is-primary">Consensus &middot; 0.50 / 0.50</span>
+              <code>Peak ({activeMap.peak_xy.x.toFixed(2)}, {activeMap.peak_xy.y.toFixed(2)})</code>
+            </div>
+            <Image src={activeMap.fused_overlay_url} alt={`Late-fusion consensus Grad-CAM for ${activeMap.target_class}`} width={224} height={224} unoptimized />
+            <figcaption>
+              <strong>Late-Fusion Consensus Map</strong>
+              <small>Hotspot covers {formatPercent(activeMap.focus_area_ratio)} of field (contour &ge; 55%)</small>
             </figcaption>
           </figure>
         </div>
+      ) : (
+        <div className="ws-saliency-grid is-doctor-three">
+          <figure className="ws-saliency-card">
+            <div className="ws-saliency-card-top">
+              <span className="ws-saliency-chip">Step 1 &middot; Input Field</span>
+              <code>224 &times; 224 px</code>
+            </div>
+            <Image src={saliency.crop_image_url} alt="Evaluated 224x224 center-cropped dermoscopic field" width={224} height={224} unoptimized />
+            <figcaption>
+              <strong>Evaluated 224 &times; 224 Field</strong>
+              <small>Center-cropped, EXIF-sanitized dermoscopic input</small>
+            </figcaption>
+          </figure>
+          <figure className="ws-saliency-card is-highlighted">
+            <div className="ws-saliency-card-top">
+              <span className="ws-saliency-chip is-primary">Step 2 &middot; Focus Overlay</span>
+              <code>Hotspot {formatPercent(activeMap.focus_area_ratio)}</code>
+            </div>
+            <Image src={activeMap.fused_overlay_url} alt={`Grad-CAM focus overlay for ${activeMap.target_class}`} width={224} height={224} unoptimized />
+            <figcaption>
+              <strong>{saliency.is_ensemble ? "ViT + CNN Consensus Focus Map" : "Grad-CAM Focus Overlay"}</strong>
+              <small>{className(activeMap.target_class)} ({formatPercent(activeMap.target_probability)})</small>
+            </figcaption>
+          </figure>
+          <aside className="ws-saliency-summary-card">
+            <div className="ws-saliency-card-top">
+              <span className="ws-saliency-chip">Interpretation Guide</span>
+              <code>Spatial Telemetry</code>
+            </div>
+            <h5>Spatial Attribution Summary</h5>
+            <dl className="ws-saliency-dl">
+              <div>
+                <dt>Focused category</dt>
+                <dd>{className(activeMap.target_class)}</dd>
+              </div>
+              <div>
+                <dt>Primary hotspot area</dt>
+                <dd><code>{formatPercent(activeMap.focus_area_ratio)}</code> of field</dd>
+              </div>
+              <div>
+                <dt>Peak focus coordinate</dt>
+                <dd><code>({activeMap.peak_xy.x.toFixed(2)}, {activeMap.peak_xy.y.toFixed(2)})</code></dd>
+              </div>
+              {saliency.is_ensemble && cosSim !== null && (
+                <div>
+                  <dt>ViT &amp; CNN agreement</dt>
+                  <dd>{consensusTier} (<code>{formatPercent(cosSim)}</code>)</dd>
+                </div>
+              )}
+            </dl>
+            <div className="ws-heatmap-legend">
+              <div className="ws-heatmap-scale-labels">
+                <span>Low <code>0.0</code></span>
+                <span>Moderate <code>0.5</code></span>
+                <span>Peak <code>1.0</code></span>
+              </div>
+              <div className="ws-heatmap-gradient" aria-hidden="true" />
+              <small>White contour outlines the core hotspot (&ge; 55% normalized activation).</small>
+            </div>
+          </aside>
+        </div>
       )}
 
-      <p className="ws-saliency-note">
-        {isReviewer
-          ? "Shortcut & artifact check: confirm high-activation regions (white contour ≥ 55%) center on pigmented lesion structures rather than vignette borders, ruler marks, or hair occlusion."
-          : (saliency.is_ensemble && activeMap.spatial_cosine_similarity !== null
-            ? `Architectural consensus: ${activeMap.spatial_cosine_similarity >= 0.7 ? "High spatial agreement" : "Complementary spatial focus"} (${formatPercent(activeMap.spatial_cosine_similarity)} overlap) between ViT and CNN branches.`
-            : "White contour outlines the highest-contributing spatial region (≥ 55% normalized activation).")}
-      </p>
+      <div className="ws-saliency-footer">
+        <span className="ws-footer-pill">{isReviewer ? "Artifact Audit" : "Clinical Note"}</span>
+        <span>
+          {isReviewer
+            ? "Verify that high-activation contours (white outline ≥ 55%) center on pigmented lesion structures rather than vignette borders, ruler markings, or hair occlusion."
+            : (saliency.is_ensemble && cosSim !== null
+              ? `${consensusTier} (${formatPercent(cosSim)} spatial cosine overlap) between DINOv2-LoRA global patches and ConvNeXt-Tiny local convolutional features.`
+              : "Warm red/orange zones inside the white contour indicate the morphology driving the model's probability estimate.")}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+function VisualRagSection({ visualRag, role, previewAsDoctor }: { visualRag?: JsonObject; role: Role; previewAsDoctor: boolean }) {
+  if (!visualRag) return null;
+  const neighbors = Array.isArray(visualRag.neighbors) ? visualRag.neighbors as JsonObject[] : [];
+  const isReviewer = role === "ml_reviewer" && !previewAsDoctor;
+  if (visualRag.available !== true) {
+    return (
+      <section className="ws-panel ws-visual-rag">
+        <p className="ws-muted">{String(visualRag.reason ?? "Visual reference search is unavailable.")}</p>
+      </section>
+    );
+  }
+  return (
+    <section className="ws-panel ws-visual-rag">
+      <header className="ws-workbench-header">
+        <div className="ws-workbench-title-group">
+          <span className="ws-workbench-icon"><Search size={19} /></span>
+          <div>
+            <span className="ws-workbench-kicker">
+              {isReviewer ? "VISUAL RAG · EMBEDDING NEIGHBORHOOD INSPECTOR" : "VISUAL RAG · HAM10000 CLINICAL REFERENCE ATLAS"}
+            </span>
+            <h3>
+              {isReviewer
+                ? "Embedding Space Nearest Neighbors & OOF Counterfactuals"
+                : "Similar HAM10000 Reference Lesions (Clinical Atlas)"}
+            </h3>
+            <p>
+              Retrieved via DINOv2 384-d cosine similarity across {String(visualRag.num_records ?? "10,015")} reference images (deduplicated by <code>lesion_id</code>). Research references only.
+            </p>
+          </div>
+        </div>
+        <span className="ws-saliency-badge">
+          Agreement {String(visualRag.agreement_count)} / {neighbors.length}
+        </span>
+      </header>
+
+      <div className="ws-rag-stats-strip">
+        <div>
+          <span>Top-1 cosine similarity</span>
+          <strong>{formatPercent(visualRag.top_similarity)} <small>({formatNumber(visualRag.top_similarity, 3)})</small></strong>
+        </div>
+        <div>
+          <span>Mean Top-{neighbors.length} similarity</span>
+          <strong>{formatPercent(visualRag.mean_similarity)} <small>({formatNumber(visualRag.mean_similarity, 3)})</small></strong>
+        </div>
+        <div>
+          <span>Neighborhood consensus</span>
+          <strong>{String(visualRag.agreement_count)} of {neighbors.length} <small>match top-1</small></strong>
+        </div>
+        <div>
+          <span>Embedding space density</span>
+          <strong className={visualRag.is_ood_low_density ? "is-warn" : "is-ok"}>
+            <i className="ws-status-dot" aria-hidden="true" />
+            {visualRag.is_ood_low_density ? "Low-density OOD" : "In-distribution"}
+          </strong>
+        </div>
+      </div>
+
+      {visualRag.has_high_risk_neighbor === true && (
+        <div className="ws-result-warning">
+          <span className="ws-warning-chip">Reference Advisory</span>
+          <span>
+            Visually similar reference cases in the atlas include confirmed high-risk diagnoses:{" "}
+            <code>{Array.isArray(visualRag.high_risk_neighbor_classes) ? visualRag.high_risk_neighbor_classes.join(", ").toUpperCase() : "see cards below"}</code>.
+          </span>
+        </div>
+      )}
+
+      <div className="ws-rag-grid">
+        {neighbors.map((neighbor) => {
+          const dxCode = String(neighbor.dx ?? "");
+          const isHighRisk = ["mel", "bcc", "akiec"].includes(dxCode);
+          return (
+            <article className={`ws-rag-card${isHighRisk ? " is-high-risk" : ""}`} key={String(neighbor.image_id)}>
+              <div className="ws-rag-card-top">
+                <span className={`ws-rag-rank-pill${isHighRisk ? " is-high-risk" : ""}`}>
+                  #{String(neighbor.rank)} &middot; {String(neighbor.similarity_tier)}
+                </span>
+                <code className="ws-rag-sim-value">{formatPercent(neighbor.cosine_similarity)}</code>
+              </div>
+              {neighbor.image_available === true && (
+                <Image src={`/api/reference-atlas/${encodeURIComponent(String(neighbor.image_id))}`} alt={`HAM10000 reference lesion ${String(neighbor.image_id)}`} width={220} height={165} unoptimized />
+              )}
+              <div className="ws-rag-card-body">
+                <h5>{className(dxCode)}</h5>
+                <dl className="ws-rag-meta">
+                  <div><dt>Confirmation</dt><dd>{String(neighbor.dx_type_label)}</dd></div>
+                  <div><dt>Lesion ID</dt><dd><code>{String(neighbor.lesion_id)}</code></dd></div>
+                  {isReviewer && (
+                    <div>
+                      <dt>Held-out OOF</dt>
+                      <dd>
+                        <code>{String(neighbor.oof_predicted_class ?? "—").toUpperCase()}</code> &middot; {formatPercent(neighbor.oof_confidence)} (F{String(neighbor.oof_fold ?? "—")})
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {isReviewer && Boolean(visualRag.counterfactual_neighbor) && (
+        <details className="ws-trace">
+          <summary>Contrastive boundary neighbor &middot; closest competing class: <code>{String(visualRag.counterfactual_target_class ?? "competing class").toUpperCase()}</code></summary>
+          <pre>{JSON.stringify(visualRag.counterfactual_neighbor, null, 2)}</pre>
+        </details>
+      )}
     </section>
   );
 }
@@ -702,8 +1272,7 @@ function SaliencyPanel({ saliency, role, previewAsDoctor }: { saliency?: Salienc
 function AnalysisResultView({ analysis, user, previewAsDoctor, consent, setConsent, onSave, saving }: { analysis: Analysis; user: WorkspaceData["user"]; previewAsDoctor: boolean; consent: boolean; setConsent: (value: boolean) => void; onSave: () => void; saving: boolean }) {
   const result = analysis.result;
   const ranked = Object.entries(result.class_probabilities).sort((a, b) => b[1] - a[1]);
-  const visualRag = analysis.visual_rag;
-  const neighbors = Array.isArray(visualRag?.neighbors) ? visualRag.neighbors as JsonObject[] : [];
+  const isReviewer = user.role === "ml_reviewer" && !previewAsDoctor;
   const triageLabel = result.is_inconclusive ? "Inconclusive" : result.risk_flags.length ? "High-risk flag" : "No flags triggered";
   return <aside className="ws-result-panel">
     <div className="ws-outcome-row">
@@ -711,22 +1280,29 @@ function AnalysisResultView({ analysis, user, previewAsDoctor, consent, setConse
       <article className={`ws-triage-card${result.is_inconclusive || result.risk_flags.length ? " needs-review" : ""}`}><div className="ws-outcome-mark"><ShieldAlert size={22} /></div><div><span>Triage</span><strong>{triageLabel}</strong><small>{result.is_inconclusive ? "Clinician review required" : result.risk_flags.length ? `${result.risk_flags.length} independent threshold(s) crossed` : "No configured escalation threshold crossed"}</small></div></article>
     </div>
     {result.is_inconclusive && <div className="ws-result-warning"><strong>Inconclusive result.</strong> Direct clinician evaluation is required.</div>}
-    {result.risk_flags.length > 0 && <div className="ws-risk-alert">{result.risk_flags.map((flag) => <div key={flag}><strong>High-risk flag: {className(flag)} ({formatPercent(result.class_probabilities[flag])})</strong><span>This independent threshold is shown regardless of the top-ranked class. It is not a diagnosis.</span></div>)}</div>}
+    {result.risk_flags.length > 0 && (
+      <div className="ws-risk-alert">
+        {result.risk_flags.map((flag) => (
+          <div className="ws-risk-alert-item" key={flag}>
+            <div className="ws-risk-alert-title">
+              <ShieldAlert size={16} />
+              <strong>High-risk flag: {className(flag)} ({formatPercent(result.class_probabilities[flag])})</strong>
+            </div>
+            <span>This independent threshold is shown regardless of the top-ranked class. It is not a diagnosis.</span>
+          </div>
+        ))}
+      </div>
+    )}
     <div className="ws-results-data-grid">
       <section className="ws-probability-panel"><h4>Class probabilities <span>(calibrated)</span></h4><div className="ws-probabilities">{ranked.map(([code, value]) => <div className="ws-probability" key={code}><span>{code.toUpperCase()}</span><div><i style={{ width: `${Math.max(0, Math.min(100, value * 100))}%` }} /></div><strong>{formatPercent(value)}</strong></div>)}</div></section>
       <aside className="ws-result-stat-list">
         <div><span>Calibrated confidence</span><strong>{formatNumber(result.confidence, 3)}</strong></div>
         <div><span>Risk flags</span><strong>{result.risk_flags.length ? result.risk_flags.map((flag) => flag.toUpperCase()).join(", ") : "None"}</strong></div>
-        <div><span>Inconclusive status</span><strong>{result.is_inconclusive ? "Inconclusive" : "Not inconclusive"}</strong></div>
+        <div><span>{isReviewer ? "Latency / Blur" : "Inconclusive status"}</span><strong>{isReviewer ? `${formatNumber(analysis.latency_ms, 0)} ms · ${formatNumber(analysis.quality.blur_score, 1)}` : (result.is_inconclusive ? "Inconclusive" : "Not inconclusive")}</strong></div>
       </aside>
     </div>
     {analysis.clinical_summary && <div className="ws-summary"><strong>Clinical triage summary</strong><p>{analysis.clinical_summary}</p></div>}
     {analysis.quality.warning && <p className="ws-quality-warning">Borderline focus: review the dermoscopic preview carefully. This image passed the configured blur floor.</p>}
-
-    {user.role === "ml_reviewer" && !previewAsDoctor && analysis.decision_trace && <details className="ws-trace"><summary>DecisionPolicy rule trace</summary>{analysis.decision_trace.rules.map((rule, index) => <p key={`${rule.rule}-${index}`}><strong>{rule.rule}</strong> / {rule.target}: {rule.probability.toFixed(4)} {rule.operator} {rule.threshold.toFixed(4)} / {rule.triggered ? "Triggered" : "Not triggered"} / {rule.effect}</p>)}</details>}
-    {user.role === "ml_reviewer" && !previewAsDoctor && analysis.ensemble_breakdown && <details className="ws-trace"><summary>ViT and CNN ensemble telemetry</summary><pre>{JSON.stringify(analysis.ensemble_breakdown, null, 2)}</pre></details>}
-    <SaliencyPanel saliency={analysis.saliency} role={user.role} previewAsDoctor={previewAsDoctor} />
-    {visualRag?.available === true ? <section className="ws-visual-rag"><div className="ws-rag-heading"><div><h4>Similar HAM10000 reference lesions</h4><p>DINOv2 nearest neighbors are research references, not diagnoses or independent evidence.</p></div></div><div className="ws-rag-summary">Top similarity {formatNumber(visualRag.top_similarity)} &middot; neighborhood agreement {String(visualRag.agreement_count)}/{neighbors.length} &middot; {visualRag.is_ood_low_density ? "low-density OOD advisory" : "reference density available"}</div>{visualRag.has_high_risk_neighbor === true && <p className="ws-result-warning">Similar reference cases include high-risk labels: {Array.isArray(visualRag.high_risk_neighbor_classes) ? visualRag.high_risk_neighbor_classes.join(", ") : "see references"}.</p>}<div className="ws-rag-grid">{neighbors.map((neighbor) => <article className="ws-rag-card" key={String(neighbor.image_id)}>{neighbor.image_available === true && <Image src={`/api/reference-atlas/${encodeURIComponent(String(neighbor.image_id))}`} alt={`HAM10000 reference lesion ${String(neighbor.image_id)}`} width={180} height={130} unoptimized />}<strong>#{String(neighbor.rank)} &middot; {className(String(neighbor.dx))}</strong><span>{String(neighbor.similarity_tier)} ({formatPercent(neighbor.cosine_similarity)})</span><small>{String(neighbor.dx_type_label)} &middot; lesion {String(neighbor.lesion_id)}</small>{user.role === "ml_reviewer" && <small>OOF: {String(neighbor.oof_predicted_class ?? "Unavailable")} &middot; confidence {formatPercent(neighbor.oof_confidence)} &middot; fold {String(neighbor.oof_fold ?? "Unavailable")}</small>}</article>)}</div>{Boolean(visualRag.counterfactual_neighbor) && <details className="ws-trace"><summary>Counterfactual nearest class: {String(visualRag.counterfactual_target_class ?? "competing class")}</summary><pre>{JSON.stringify(visualRag.counterfactual_neighbor, null, 2)}</pre></details>}</section> : <p className="ws-muted">{String(visualRag?.reason ?? "Visual reference search is unavailable.")}</p>}
     <div className="ws-result-actions">{analysis.saved_case ? <p className="ws-saved-message">Case saved</p> : analysis.analysis_id && <div className="ws-save-case"><label><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> I consent to saving this case to the audit history.</label><button type="button" className="button button-primary" disabled={!consent || saving} onClick={onSave}>{saving ? "Saving..." : "Save Case"}</button><small>Image and analysis details are persisted only after you provide consent.</small></div>}</div>
   </aside>;
 }
@@ -754,7 +1330,7 @@ function MetricsView({ data, role, error, analysis, imageName }: { data: JsonObj
     <div className="ws-evidence-subheading"><h3>Dataset evaluation metrics</h3><p>These pooled out-of-fold values describe held-out dataset performance, not the currently uploaded image.</p></div>
     <div className="ws-metric-grid"><MetricCard label="Macro F1" value={formatNumber(report.macro_f1)} /><MetricCard label="Weighted F1" value={formatNumber(report.weighted_f1)} /><MetricCard label="Calibrated ECE" value={formatNumber(report.ece_after_temperature_scaling)} /><MetricCard label="High-risk sensitivity" value={formatPercent(high.sensitivity)} detail="At 90% validation specificity" /></div>
     <ConfusionMatrix report={report} />
-    <div className="ws-panel"><h3>Per-class performance</h3><div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1</th><th>Support</th><th>Recall 95% CI</th></tr></thead><tbody>{classOrder.map((code) => { const support = report.per_class_support as Record<string, number> | undefined; const ci = report.per_class_recall_95_ci as Record<string, number[] | {lower:number;upper:number}> | undefined; const interval = ci?.[code]; const ciText = Array.isArray(interval) ? `${formatPercent(interval[0])}â€“${formatPercent(interval[1])}` : interval && "lower" in interval ? `${formatPercent(interval.lower)}â€“${formatPercent(interval.upper)}` : "Unavailable"; return <tr key={code}><th>{className(code)}</th><td>{formatPercent(precision?.[code])}</td><td>{formatPercent(recalls?.[code])}</td><td>{formatPercent(f1?.[code])}</td><td>{support?.[code] ?? "Unavailable"}</td><td>{ciText}</td></tr>; })}</tbody></table></div></div>
+    <div className="ws-panel"><h3>Per-class performance</h3><div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1</th><th>Support</th><th>Recall 95% CI</th></tr></thead><tbody>{classOrder.map((code) => { const support = report.per_class_support as Record<string, number> | undefined; const ci = report.per_class_recall_95_ci as Record<string, number[] | {lower:number;upper:number}> | undefined; const interval = ci?.[code]; const ciText = Array.isArray(interval) ? `${formatPercent(interval[0])}–${formatPercent(interval[1])}` : interval && "lower" in interval ? `${formatPercent(interval.lower)}–${formatPercent(interval.upper)}` : "Unavailable"; return <tr key={code}><th>{className(code)}</th><td>{formatPercent(precision?.[code])}</td><td>{formatPercent(recalls?.[code])}</td><td>{formatPercent(f1?.[code])}</td><td>{support?.[code] ?? "Unavailable"}</td><td>{ciText}</td></tr>; })}</tbody></table></div></div>
     <section className="ws-panel ws-provenance-panel"><div className="ws-provenance-heading"><div><h3>Evaluation provenance</h3><p>Training and evaluation details for this report.</p></div><span>{evaluationScope === "full five fold" ? "Full five-fold evaluation" : evaluationScope}</span></div><div className="ws-provenance-grid"><div><small>Evaluation scope</small><strong>{evaluationScope === "full five fold" ? "Full five-fold evaluation" : evaluationScope}</strong></div><div><small>Folds executed</small><strong>{String(summary.n_folds_executed ?? "Unavailable")}</strong></div><div><small>Bootstrap method</small><strong>{bootstrapMethod}</strong></div></div></section>
     <div className="ws-two-panels"><CurvePlot title="ROC curves (pooled OOF)" curves={report.roc_curves} xKey="fpr" yKey="tpr" /><CurvePlot title="Precision-recall curves (pooled OOF)" curves={report.pr_curves} xKey="recall" yKey="precision" /></div>
     <div className="ws-panel"><h3>Calibration</h3><div className="ws-metric-grid"><MetricCard label="ECE before temperature scaling" value={formatNumber(report.ece_before_temperature_scaling)} /><MetricCard label="ECE after temperature scaling" value={formatNumber(report.ece_after_temperature_scaling)} /></div><p className="ws-muted">Calibration values come from the evaluation report&apos;s pooled out-of-fold predictions.</p></div>
@@ -763,9 +1339,79 @@ function MetricsView({ data, role, error, analysis, imageName }: { data: JsonObj
       <section className="ws-panel ws-evidence-detail-card"><div className="ws-evidence-detail-heading"><div><h3>Melanoma and nevus review</h3><p>How often these two classes were confused in held-out predictions.</p></div></div><div className="ws-metric-grid"><MetricCard label="Combined confusion rate" value={formatPercent(melNevus.rate)} /><MetricCard label="Melanoma samples" value={typeof melNevus.mel_support === "number" ? melNevus.mel_support.toLocaleString() : "Unavailable"} /><MetricCard label="Nevus samples" value={typeof melNevus.nv_support === "number" ? melNevus.nv_support.toLocaleString() : "Unavailable"} /></div><div className="ws-directional-confusion"><div><span>Melanoma predicted as nevus</span><strong>{formatPercent(melNevus.mel_to_nv_rate)} <small>{typeof melNevus.mel_to_nv_count === "number" ? `(${melNevus.mel_to_nv_count.toLocaleString()} cases)` : ""}</small></strong></div><div><span>Nevus predicted as melanoma</span><strong>{formatPercent(melNevus.nv_to_mel_rate)} <small>{typeof melNevus.nv_to_mel_count === "number" ? `(${melNevus.nv_to_mel_count.toLocaleString()} cases)` : ""}</small></strong></div></div></section>
     </div>
     {role === "ml_reviewer" && <>
-      {Object.keys(crossTracks).length > 0 && <div className="ws-panel"><h3>Cross-architecture OOF comparison</h3><div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Track</th><th>Macro F1</th><th>Weighted F1</th><th>Calibrated ECE</th><th>Samples</th></tr></thead><tbody>{Object.entries(crossTracks).map(([id, item]) => <tr key={id}><th>{id}{id === data.track_id ? " Â· active" : ""}</th><td>{formatNumber(item.macro_f1)}</td><td>{formatNumber(item.weighted_f1)}</td><td>{formatNumber(item.ece_after_temperature_scaling)}</td><td>{typeof item.sample_count === "number" ? item.sample_count.toLocaleString() : "Unavailable"}</td></tr>)}</tbody></table></div></div>}
-      {analytics && <div className="ws-panel"><h3>Saved-case review analytics</h3><div className="ws-metric-grid"><MetricCard label="Saved cases" value={String(analytics.total_cases ?? 0)} /><MetricCard label="Unreviewed" value={String((analytics.by_review_status as JsonObject | undefined)?.unreviewed ?? 0)} /><MetricCard label="Label agreement" value={formatPercent(analytics.label_agreement_rate)} /></div><p><strong>By status:</strong> {JSON.stringify(analytics.by_review_status ?? {})}</p><p><strong>Failure-mode tag counts:</strong> {JSON.stringify(analytics.failure_mode_tag_counts ?? {})}</p><p><strong>Saved cases by model:</strong> {JSON.stringify(analytics.by_model_version ?? {})}</p></div>}
-      <div className="ws-panel"><h3>Authentication &amp; access log Â· latest {authEvents.length}</h3><div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Event</th><th>Username</th><th>Time</th><th>Details</th></tr></thead><tbody>{authEvents.map((event, index) => <tr key={String(event.event_id ?? index)}><td>{String(event.event_type ?? "")}</td><td>{String(event.username ?? "â€”")}</td><td>{String(event.event_at ?? "")}</td><td>{JSON.stringify(event.details ?? {})}</td></tr>)}</tbody></table></div></div>
+      {Object.keys(crossTracks).length > 0 && <div className="ws-panel"><h3>Cross-architecture OOF comparison</h3><div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Track</th><th>Macro F1</th><th>Weighted F1</th><th>Calibrated ECE</th><th>Samples</th></tr></thead><tbody>{Object.entries(crossTracks).map(([id, item]) => <tr key={id}><th>{id}{id === data.track_id ? " · active" : ""}</th><td>{formatNumber(item.macro_f1)}</td><td>{formatNumber(item.weighted_f1)}</td><td>{formatNumber(item.ece_after_temperature_scaling)}</td><td>{typeof item.sample_count === "number" ? item.sample_count.toLocaleString() : "Unavailable"}</td></tr>)}</tbody></table></div></div>}
+      {analytics && (
+        <div className="ws-panel">
+          <div className="ws-saliency-header">
+            <div>
+              <h3>Saved-case review analytics</h3>
+              <p>Aggregated reviewer adjudications across consent-saved cases (distinct from held-out OOF evaluation).</p>
+            </div>
+            <span className="ws-saliency-badge">Case Adjudication</span>
+          </div>
+          <div className="ws-metric-grid">
+            <MetricCard label="Saved cases" value={String(analytics.total_cases ?? 0)} />
+            <MetricCard label="Unreviewed" value={String((analytics.by_review_status as JsonObject | undefined)?.unreviewed ?? 0)} />
+            <MetricCard label="Label agreement" value={formatPercent(analytics.label_agreement_rate)} />
+          </div>
+          <div className="ws-analytics-breakdowns">
+            <div className="ws-analytics-card">
+              <span>By review verdict</span>
+              <div className="ws-analytics-chips">
+                {Object.entries((analytics.by_review_status as Record<string, number> | undefined) ?? {}).map(([statusKey, count]) => (
+                  <div className="ws-analytics-chip" key={statusKey}>
+                    <span>{statusKey}</span>
+                    <code>{count}</code>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="ws-analytics-card">
+              <span>Failure-mode tag frequency</span>
+              <div className="ws-analytics-chips">
+                {Object.entries((analytics.failure_mode_tag_counts as Record<string, number> | undefined) ?? {}).length > 0
+                  ? Object.entries((analytics.failure_mode_tag_counts as Record<string, number> | undefined) ?? {}).map(([tagKey, count]) => (
+                      <div className="ws-analytics-chip" key={tagKey}>
+                        <span>{tagKey.replaceAll("_", " ")}</span>
+                        <code>{count}</code>
+                      </div>
+                    ))
+                  : <small className="ws-muted">No failure-mode tags recorded yet.</small>}
+              </div>
+            </div>
+            <div className="ws-analytics-card">
+              <span>Saved cases by model track</span>
+              <div className="ws-analytics-chips">
+                {Object.entries((analytics.by_model_version as Record<string, number> | undefined) ?? {}).map(([ver, count]) => (
+                  <div className="ws-analytics-chip" key={ver}>
+                    <span>{ver}</span>
+                    <code>{count}</code>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {authEvents.length > 0 && (
+        <details className="ws-panel ws-session-log-details">
+          <summary>Your personal session activity ({authEvents.length} recent sign-in event{authEvents.length === 1 ? "" : "s"} &middot; scoped to your account)</summary>
+          <div className="ws-table-wrap">
+            <table className="ws-data-table">
+              <thead><tr><th>Event</th><th>Account</th><th>Timestamp (UTC)</th></tr></thead>
+              <tbody>
+                {authEvents.map((event, index) => (
+                  <tr key={String(event.event_id ?? index)}>
+                    <td><span className="ws-event-chip">{String(event.event_type ?? "").replaceAll("_", " ")}</span></td>
+                    <td><code>@{String(event.username ?? "—")}</code></td>
+                    <td>{String(event.event_at ?? "")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </>}
   </div>;
 }
@@ -900,14 +1546,119 @@ function CaseDetailView({ details, user, onNote, clinicalText, setClinicalText, 
     </div>
     <SaliencyPanel saliency={caseSaliency} role={user.role} previewAsDoctor={false} />
     <div className="ws-case-lower-grid">
-      <section className="ws-case-card"><h4><FileImage size={17} /> Clinical Notes</h4>{notes.map((review, index) => <p className="ws-note-entry" key={String(review.review_id ?? index)}>{String(review.clinical_notes)}<small>{String(review.author_username ?? (user.role === "doctor" ? user.username : "doctor"))} · {String(review.created_at ?? "")}</small></p>)}{notes.length === 0 && <p className="ws-muted">No clinical notes attached.</p>}{user.role === "doctor" ? <form className="ws-action-form" onSubmit={onNote}><label htmlFor="append-clinical-note">Append a clinical note</label><textarea id="append-clinical-note" rows={3} maxLength={4000} value={clinicalText} onChange={(event) => setClinicalText(event.target.value)} required /><button className="ws-secondary-button" disabled={busy || !clinicalText.trim()}>Append note</button></form> : <><h4>ML adjudication history</h4>{reviewEntries.map((review, index) => <p className="ws-note-entry" key={String(review.review_id ?? index)}><strong>{String(review.review_status)} · {String(review.reviewer_label ?? "unassigned")}</strong><br />{String(review.failure_mode_notes ?? "")}<small>{String(review.author_username ?? "reviewer")} · tags: {Array.isArray(review.failure_mode_tags) ? review.failure_mode_tags.join(", ") : "none"}</small></p>)}</>}</section>
-      <section className="ws-case-card"><h4><Activity size={17} /> Audit Trail</h4>{details.audit_events.length ? <ol className="ws-case-audit-list">{details.audit_events.map((event, index) => <li className="ws-audit-event" key={String(event.event_id ?? index)}><div><strong>{String(event.event_type)}</strong><span>by {String(event.actor_username ?? event.actor_role ?? "system")} · {String(event.event_at)}</span></div><small>{JSON.stringify(event.details ?? {})}</small></li>)}</ol> : <p className="ws-muted">No audit events recorded.</p>}</section>
+      <section className="ws-case-card ws-case-notes-card">
+        <div className="ws-case-section-header">
+          <span className="ws-case-section-icon"><FileImage size={18} /></span>
+          <div>
+            <span className="ws-workbench-kicker">CLINICAL OBSERVATIONS</span>
+            <h4>Clinical Notes</h4>
+          </div>
+        </div>
+        {notes.map((review, index) => (
+          <div className="ws-note-entry" key={String(review.review_id ?? index)}>
+            <p>{String(review.clinical_notes)}</p>
+            <div className="ws-entry-meta">
+              <span className="ws-actor-chip">@{String(review.author_username ?? (user.role === "doctor" ? user.username : "doctor"))}</span>
+              <span>{String(review.created_at ?? "")}</span>
+            </div>
+          </div>
+        ))}
+        {notes.length === 0 && <p className="ws-muted">No clinical notes attached to this case yet.</p>}
+        {user.role === "doctor" ? (
+          <form className="ws-action-form" onSubmit={onNote}>
+            <label htmlFor="append-clinical-note">Append a clinical note</label>
+            <textarea id="append-clinical-note" rows={3} maxLength={4000} value={clinicalText} onChange={(event) => setClinicalText(event.target.value)} placeholder="Record clinical observations, dermoscopic structures, or biopsy plan…" required />
+            <button className="ws-secondary-button" disabled={busy || !clinicalText.trim()}>Append note</button>
+          </form>
+        ) : (
+          <div className="ws-adjudication-subblock">
+            <div className="ws-case-section-header is-sub">
+              <span className="ws-case-section-icon"><ChartNoAxesCombined size={18} /></span>
+              <div>
+                <span className="ws-workbench-kicker">REVIEWER VERDICTS</span>
+                <h4>ML Adjudication History</h4>
+              </div>
+            </div>
+            {reviewEntries.length === 0 && <p className="ws-muted">No ML review verdicts submitted for this case yet.</p>}
+            {reviewEntries.map((review, index) => (
+              <div className="ws-note-entry" key={String(review.review_id ?? index)}>
+                <div className="ws-entry-topline">
+                  <span className={`ws-status-badge status-${String(review.review_status)}`}>{String(review.review_status)}</span>
+                  <code>Label: {String(review.reviewer_label ?? "unassigned").toUpperCase()}</code>
+                </div>
+                {Boolean(review.failure_mode_notes) && <p>{String(review.failure_mode_notes)}</p>}
+                <div className="ws-entry-meta">
+                  <span className="ws-actor-chip">@{String(review.author_username ?? "reviewer")}</span>
+                  <span>Tags: {Array.isArray(review.failure_mode_tags) && review.failure_mode_tags.length ? review.failure_mode_tags.join(", ") : "none"}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className="ws-case-card ws-case-audit-card">
+        <div className="ws-case-section-header">
+          <span className="ws-case-section-icon"><Activity size={18} /></span>
+          <div>
+            <span className="ws-workbench-kicker">IMMUTABLE EVENT LOG</span>
+            <h4>Audit Trail</h4>
+          </div>
+        </div>
+        {details.audit_events.length ? (
+          <ol className="ws-case-audit-list">
+            {details.audit_events.map((event, index) => (
+              <li className="ws-audit-event" key={String(event.event_id ?? index)}>
+                <div className="ws-entry-topline">
+                  <span className="ws-event-chip">{String(event.event_type)}</span>
+                  <span className="ws-actor-chip">@{String(event.actor_username ?? event.actor_role ?? "system")}</span>
+                  <span className="ws-event-time">{String(event.event_at)}</span>
+                </div>
+                <small>{JSON.stringify(event.details ?? {})}</small>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="ws-muted">No audit events recorded.</p>
+        )}
+      </section>
     </div>
     {user.role === "ml_reviewer" && <form className="ws-panel ws-action-form ws-review-form" onSubmit={onReview}>
       <header className="ws-review-form-header"><div><h3>Submit ML audit review</h3><p>Add an adjudication to this case. Your submission is appended to its audit trail.</p></div><span>REVIEWER AUDIT</span></header>
       <div className="ws-review-fields">
-        <label className="ws-review-field" htmlFor="review-status"><span>Review verdict</span><select id="review-status" value={reviewStatus} onChange={(event) => setReviewStatus(event.target.value)}>{statuses.map((status) => <option key={status} value={status}>{status.charAt(0).toUpperCase() + status.slice(1)}</option>)}</select><small>Choose how the current prediction should be recorded.</small></label>
-        <label className="ws-review-field" htmlFor="review-label"><span>Reference label</span><select id="review-label" value={reviewLabel} onChange={(event) => setReviewLabel(event.target.value)}><option value="">Unassigned</option>{["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc", "indeterminate"].map((label) => <option key={label} value={label}>{label === "indeterminate" ? "Indeterminate" : `${classLabels[label]} (${label.toUpperCase()})`}</option>)}</select><small>Optional ground-truth or adjudicated class.</small></label>
+        <div className="ws-review-field">
+          <span>Review verdict</span>
+          <CustomSelect
+            id="review-status"
+            value={reviewStatus}
+            onChange={setReviewStatus}
+            options={[
+              { value: "confirmed", label: "Confirmed", detail: "Prediction matches clinical/dermoscopic impression", tone: "success" },
+              { value: "disagree", label: "Disagree", detail: "Prediction conflicts with reference assessment", tone: "danger" },
+              { value: "uncertain", label: "Uncertain", detail: "Ambiguous morphology or borderline quality", tone: "warn" },
+              { value: "excluded", label: "Excluded", detail: "Non-dermoscopic or unusable artifact" },
+            ]}
+          />
+          <small>Choose how the current prediction should be recorded.</small>
+        </div>
+        <div className="ws-review-field">
+          <span>Reference label</span>
+          <CustomSelect
+            id="review-label"
+            value={reviewLabel}
+            onChange={setReviewLabel}
+            options={[
+              { value: "", label: "Unassigned", badge: "Optional" },
+              ...["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"].map((label) => ({
+                value: label,
+                label: classLabels[label],
+                badge: label.toUpperCase(),
+                tone: (["mel", "bcc", "akiec"].includes(label) ? "danger" : "default") as "danger" | "default",
+              })),
+              { value: "indeterminate", label: "Indeterminate", badge: "IND", tone: "warn" },
+            ]}
+          />
+          <small>Optional ground-truth or adjudicated class.</small>
+        </div>
       </div>
       <fieldset className="ws-tag-list"><legend>Failure mode and artifact tags <small>Select all that apply</small></legend><div className="ws-tag-options">{reviewTags.map((tag) => <label key={tag}><input type="checkbox" checked={failureTags.includes(tag)} onChange={() => toggleReviewTag(tag)} /><span>{tag.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase())}</span></label>)}</div></fieldset>
       <label className="ws-review-field ws-review-notes" htmlFor="review-notes"><span>Failure mode and calibration notes <small>Optional</small></span><textarea id="review-notes" rows={4} maxLength={4000} value={reviewNotes} onChange={(event) => setReviewNotes(event.target.value)} placeholder="Describe the observed failure mode, image artifact, or calibration concern..." /><small className="ws-review-character-count">{reviewNotes.length} / 4000 characters</small></label>

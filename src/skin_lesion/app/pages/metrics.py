@@ -210,7 +210,7 @@ def _render_doctor_evidence_summary(report, summary, bundle) -> None:
         )
 
 
-def _render_reviewer_analytics_and_access_log(history_manager, users_repo) -> None:
+def _render_reviewer_analytics_and_access_log(history_manager, users_repo, user=None) -> None:
     if history_manager is not None:
         section(
             "SAVED-CASE REVIEW ANALYTICS",
@@ -254,19 +254,18 @@ def _render_reviewer_analytics_and_access_log(history_manager, users_repo) -> No
         except Exception as exc:
             st.warning(f"Review analytics could not be loaded: {exc}")
 
-    if users_repo is not None:
-        with st.expander("Workspace Authentication & Access Log (latest 200 events)", expanded=False):
+    if users_repo is not None and user is not None:
+        with st.expander(f"Your Session Sign-In Activity (@{user.username})", expanded=False):
             try:
-                auth_events = users_repo.list_auth_events(limit=200)
+                auth_events = users_repo.list_auth_events(limit=50, user_id=user.user_id)
                 if auth_events:
                     st.dataframe(
                         [
                             {
                                 "Event ID": e["event_id"],
                                 "Event": e["event_type"],
-                                "Username": f"@{e['username']}" if e.get("username") else "—",
+                                "Account": f"@{e['username']}" if e.get("username") else "—",
                                 "Time": e["event_at"].strftime("%Y-%m-%d %H:%M:%S UTC") if e.get("event_at") else "—",
-                                "Details": json.dumps(e["details"], sort_keys=True),
                             }
                             for e in auth_events
                         ],
@@ -274,7 +273,7 @@ def _render_reviewer_analytics_and_access_log(history_manager, users_repo) -> No
                         width="stretch",
                     )
                 else:
-                    st.caption("No authentication events recorded yet.")
+                    st.caption("No authentication events recorded for your account yet.")
             except Exception as exc:
                 st.warning(f"Access log is unavailable: {exc}")
 
@@ -568,4 +567,4 @@ def render(history_manager=None, user=None, users_repo=None, track_id: Optional[
     if mel_ci:
         st.caption(f"Melanoma recall bootstrap 95% CI: {mel_ci[0]:.4f}–{mel_ci[1]:.4f} · {report.get('bootstrap_method', 'method unavailable')}")
 
-    _render_reviewer_analytics_and_access_log(history_manager, users_repo)
+    _render_reviewer_analytics_and_access_log(history_manager, users_repo, user=user)

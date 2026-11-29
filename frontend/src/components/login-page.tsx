@@ -14,6 +14,7 @@ import {
   Stethoscope,
   UserRound,
 } from "lucide-react";
+import { CustomSelect } from "@/components/custom-select";
 import { SiteHeader } from "@/components/site-header";
 
 type AuthTab = "signin" | "signup";
@@ -21,6 +22,7 @@ type AuthTab = "signin" | "signup";
 export function LoginPage() {
   const router = useRouter();
   const [tab, setTab] = useState<AuthTab>("signin");
+  const [signupRole, setSignupRole] = useState<"doctor" | "ml_reviewer">("doctor");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [message, setMessage] = useState("");
@@ -144,7 +146,16 @@ export function LoginPage() {
               <label htmlFor="signup-display-name">Display name <span>(optional)</span></label>
               <input id="signup-display-name" name="displayName" autoComplete="name" placeholder="e.g. Dr. Priya Sharma" />
               <label htmlFor="signup-role">Workspace role</label>
-              <select id="signup-role" name="role" defaultValue="doctor"><option value="doctor">Doctor</option><option value="ml_reviewer">ML Reviewer</option></select>
+              <CustomSelect
+                id="signup-role"
+                name="role"
+                value={signupRole}
+                onChange={(val) => setSignupRole(val as "doctor" | "ml_reviewer")}
+                options={[
+                  { value: "doctor", label: "Doctor", detail: "Clinical triage, risk alerts & personal case notes", badge: "Clinical" },
+                  { value: "ml_reviewer", label: "ML Reviewer", detail: "Inference lab telemetry, cross-case audit & OOF metrics", badge: "Audit" },
+                ]}
+              />
               <label htmlFor="signup-password">Password <span>(minimum 8 characters)</span></label>
               <div className="login-input-wrap"><input id="signup-password" name="password" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} placeholder="Create a password" required /><button className="password-toggle" type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={19} /> : <Eye size={19} />}</button></div>
               <label htmlFor="signup-confirm">Confirm password</label>

@@ -886,7 +886,9 @@ def create_app(
             services = services_for(request)
             payload["cross_track_reports"] = _json_value(load_all_track_evaluations())
             payload["review_analytics"] = _json_value(services.history.repository.review_analytics())
-            payload["auth_events"] = _json_value(services.users.list_auth_events(limit=200))
+            payload["auth_events"] = _json_value(
+                services.users.list_auth_events(limit=50, user_id=user.user_id)
+            )
         return payload
 
     @app.get("/api/model-card")
