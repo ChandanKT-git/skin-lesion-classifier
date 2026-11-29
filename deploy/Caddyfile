@@ -1,0 +1,10 @@
+{$DERMAAI_SITE_ADDRESS::80} {
+    request_body {
+        max_size 22MB
+    }
+    encode zstd gzip
+    reverse_proxy web:3000 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+    }
+}

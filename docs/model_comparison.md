@@ -31,7 +31,7 @@ flowchart TD
 | **Trainable Parameters** | 2,695 (0.01%) | 51,847 (0.23%) | 22.95 M (Stage 3 + Head) | Two-stage trained |
 | **Validation Scope** | Grouped 5-Fold (Lesion ID) | Grouped 5-Fold (Lesion ID) | Grouped 5-Fold (Lesion ID) | Out-of-Fold Fusion |
 | **OOF Evaluation Samples** | 10,015 (100%) | 10,015 (100%) | 10,015 (100%) | 10,015 (100%) |
-| **Deployment Bundle** | [model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/baseline/bundles/model_bundle.pth) | [model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/lora/bundles/model_bundle.pth) | [model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/bundles/model_bundle.pth) | Multi-bundle soft voter |
+| **Deployment Bundle** | [model_bundle.pth](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/baseline/bundles/model_bundle.pth) | [model_bundle.pth](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/lora/bundles/model_bundle.pth) | [model_bundle.pth](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/convnext/bundles/model_bundle.pth) | Multi-bundle soft voter |
 
 ---
 
@@ -103,37 +103,37 @@ The single most dangerous diagnostic error in dermatology is misdiagnosing a mal
 Comprehensive visual telemetry has been generated and saved:
 
 1. **Ensemble Weight Sweep & Pareto Frontier**:
-   - [ensemble_weight_sweep.png](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/ensemble/reports/visuals/ensemble_weight_sweep.png)
+   - [ensemble_weight_sweep.png](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/ensemble/reports/visuals/ensemble_weight_sweep.png)
    - Evaluates ViT vs CNN blend weights from $w_{\text{ViT}} = 0.0$ to $1.0$. Demonstrates that Top-1 accuracy peaks at equal weighting ($w=0.50, \text{Acc}=73.30\%$), while High-Risk Sensitivity at 90% Specificity reaches **70.98%** when weighting ViT at $0.75$ and CNN at $0.25$.
 2. **Ensemble Confusion Matrix**:
-   - [confusion_matrix.png](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/ensemble/reports/visuals/confusion_matrix.png)
+   - [confusion_matrix.png](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/ensemble/reports/visuals/confusion_matrix.png)
    - High-contrast normalized matrix illustrating clear diagonal dominance and minimized off-diagonal false alarms.
 3. **Ensemble Multi-Class ROC & PR Curves**:
-   - [roc_pr_curves.png](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/ensemble/reports/visuals/roc_pr_curves.png)
+   - [roc_pr_curves.png](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/ensemble/reports/visuals/roc_pr_curves.png)
    - Displays all 7 One-vs-Rest ROC curves (Macro ROC-AUC: **0.9430**) and Precision-Recall curves (Macro PR-AUC: **0.7060**).
 4. **ConvNeXt Training Dashboards**:
-   - Confusion Matrix: [artifacts/convnext/reports/visuals/confusion_matrix.png](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/reports/visuals/confusion_matrix.png)
-   - Multi-Class ROC/PR: [artifacts/convnext/reports/visuals/roc_pr_curves.png](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/reports/visuals/roc_pr_curves.png)
-   - Cross-Validation Summary: [cv_summary.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/reports/cv_summary.json)
+   - Confusion Matrix: [artifacts/convnext/reports/visuals/confusion_matrix.png](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/convnext/reports/visuals/confusion_matrix.png)
+   - Multi-Class ROC/PR: [artifacts/convnext/reports/visuals/roc_pr_curves.png](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/convnext/reports/visuals/roc_pr_curves.png)
+   - Cross-Validation Summary: [cv_summary.json](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/convnext/reports/cv_summary.json)
 5. **LoRA Historical Visuals**:
-   - 4-Panel Training Curves: [artifacts/lora/reports/visuals/training_curves.png](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/lora/reports/visuals/training_curves.png)
-   - Clinical Operating Frontier: [artifacts/lora/reports/visuals/clinical_operating_frontier.png](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/lora/reports/visuals/clinical_operating_frontier.png)
+   - 4-Panel Training Curves: [artifacts/lora/reports/visuals/training_curves.png](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/lora/reports/visuals/training_curves.png)
+   - Clinical Operating Frontier: [artifacts/lora/reports/visuals/clinical_operating_frontier.png](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/lora/reports/visuals/clinical_operating_frontier.png)
 
 ---
 
 ## 6. Artifact & File Locations
 
 - **Configs**:
-  - Baseline: [configs/config.yaml](file:///home/chanduu/code/Projects/skin-lesion-classifier/configs/config.yaml)
-  - LoRA: [configs/config_lora.yaml](file:///home/chanduu/code/Projects/skin-lesion-classifier/configs/config_lora.yaml)
-  - ConvNeXt: [configs/config_convnext.yaml](file:///home/chanduu/code/Projects/skin-lesion-classifier/configs/config_convnext.yaml)
-  - Ensemble: [configs/config_ensemble.yaml](file:///home/chanduu/code/Projects/skin-lesion-classifier/configs/config_ensemble.yaml)
+  - Baseline: [configs/config.yaml](file:///home/chandankt/code/Projects/skin-lesion-classifier/configs/config.yaml)
+  - LoRA: [configs/config_lora.yaml](file:///home/chandankt/code/Projects/skin-lesion-classifier/configs/config_lora.yaml)
+  - ConvNeXt: [configs/config_convnext.yaml](file:///home/chandankt/code/Projects/skin-lesion-classifier/configs/config_convnext.yaml)
+  - Ensemble: [configs/config_ensemble.yaml](file:///home/chandankt/code/Projects/skin-lesion-classifier/configs/config_ensemble.yaml)
 - **Deployment Bundles**:
-  - Baseline DINOv2: [artifacts/baseline/bundles/model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/baseline/bundles/model_bundle.pth) (84.1 MB)
-  - DINOv2 + LoRA: [artifacts/lora/bundles/model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/lora/bundles/model_bundle.pth) (84.3 MB)
-  - ConvNeXt-Tiny: [artifacts/convnext/bundles/model_bundle.pth](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/bundles/model_bundle.pth) (106.2 MB, local only due to GitHub 100MB file limit)
+  - Baseline DINOv2: [artifacts/baseline/bundles/model_bundle.pth](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/baseline/bundles/model_bundle.pth) (84.1 MB)
+  - DINOv2 + LoRA: [artifacts/lora/bundles/model_bundle.pth](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/lora/bundles/model_bundle.pth) (84.3 MB)
+  - ConvNeXt-Tiny: [artifacts/convnext/bundles/model_bundle.pth](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/convnext/bundles/model_bundle.pth) (106.2 MB, local only due to GitHub 100MB file limit)
 - **Evaluation Reports**:
-  - Baseline OOF: [artifacts/baseline/reports/oof_evaluation.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/baseline/reports/oof_evaluation.json)
-  - LoRA OOF: [artifacts/lora/reports/oof_evaluation.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/lora/reports/oof_evaluation.json)
-  - ConvNeXt OOF: [artifacts/convnext/reports/oof_evaluation.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/convnext/reports/oof_evaluation.json)
-  - Ensemble OOF: [artifacts/ensemble/reports/oof_evaluation.json](file:///home/chanduu/code/Projects/skin-lesion-classifier/artifacts/ensemble/reports/oof_evaluation.json)
+  - Baseline OOF: [artifacts/baseline/reports/oof_evaluation.json](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/baseline/reports/oof_evaluation.json)
+  - LoRA OOF: [artifacts/lora/reports/oof_evaluation.json](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/lora/reports/oof_evaluation.json)
+  - ConvNeXt OOF: [artifacts/convnext/reports/oof_evaluation.json](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/convnext/reports/oof_evaluation.json)
+  - Ensemble OOF: [artifacts/ensemble/reports/oof_evaluation.json](file:///home/chandankt/code/Projects/skin-lesion-classifier/artifacts/ensemble/reports/oof_evaluation.json)

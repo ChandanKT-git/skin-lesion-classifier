@@ -1,0 +1,18 @@
+[Unit]
+Description=DermaAI FastAPI Python Inference & Persistence Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/skin-lesion-classifier
+EnvironmentFile=-/opt/skin-lesion-classifier/.env
+Environment="DERMAAI_API_HOST=127.0.0.1"
+Environment="DERMAAI_API_PORT=8000"
+ExecStartPre=/opt/skin-lesion-classifier/.venv/bin/python scripts/seed_demo_data.py
+ExecStart=/opt/skin-lesion-classifier/.venv/bin/python scripts/run_api.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

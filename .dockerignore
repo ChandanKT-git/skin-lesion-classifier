@@ -1,0 +1,29 @@
+# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.git/
+
+# Node build & dependencies
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/visual-checks/
+
+# Raw 2.6GB training dataset & checkpoints (mounted or synced separately)
+data/HAM10000/images_part1/*
+data/HAM10000/images_part2/*
+data/HAM10000/HAM10000_metadata.csv
+data/sanitized_images/*
+data/skin_classifier*.db*
+artifacts/**/checkpoints/*
+dist_assets/
+
+# Scratch & local docs
+.docs.local/
+_prd_extract/
+demo_later.md
+plan.md

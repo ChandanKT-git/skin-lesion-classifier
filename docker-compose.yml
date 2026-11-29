@@ -1,0 +1,60 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: dermaai-api
+    restart: unless-stopped
+    environment:
+      DERMAAI_ENV: ${DERMAAI_ENV:-production}
+      DERMAAI_API_HOST: 0.0.0.0
+      DERMAAI_API_PORT: 8000
+      DERMAAI_COOKIE_SECURE: ${DERMAAI_COOKIE_SECURE:-false}
+      DERMAAI_ALLOWED_ORIGINS: ${DERMAAI_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: dermaai-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DERMAAI_API_ORIGIN: http://api:8000
+    expose:
+      - "3000"
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: dermaai-caddy
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DERMAAI_SITE_ADDRESS: ${DERMAAI_SITE_ADDRESS:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -26,10 +26,14 @@ artifacts/convnext/bundles/*
 !artifacts/lora/bundles/model_bundle.pth
 !artifacts/**/.gitkeep
 
-# Extracted docs / OS
+# Extracted docs / OS / scratch
 _prd_extract/
 .DS_Store
 Thumbs.db
+demo_later.md
+plan.md
+dist_assets/
+data/skin_classifier_backup.db
 
 # Next.js frontend
 frontend/node_modules/
