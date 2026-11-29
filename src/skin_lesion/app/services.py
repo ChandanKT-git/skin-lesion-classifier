@@ -540,3 +540,46 @@ def extract_dinov2_query_embedding(image: Any, active_service: Any = None):
             except Exception:
                 continue
     return None
+
+
+def resolve_track_id_for_model_version(model_version: Optional[str] = None) -> str:
+    """Maps a persisted model_version string back to a configured track_id."""
+    if model_version:
+        mv = model_version.lower()
+        for tid, track in MODEL_TRACKS.items():
+            if mv == track.version_tag.lower() or tid in mv:
+                if is_track_bundle_available(tid):
+                    return tid
+    for fallback in ("ensemble", "lora", "convnext", "baseline"):
+        if is_track_bundle_available(fallback):
+            return fallback
+    return "baseline"
+
+
+def compute_case_saliency_report(
+    image: Any,
+    result: PredictionResult,
+    active_service: Any = None,
+    model_version: Optional[str] = None,
+):
+    """Computes a SaliencyReport for ``image`` using ``active_service`` or the track matching ``model_version``."""
+    from skin_lesion.inference.saliency import generate_saliency_report
+
+    if image is None or result is None:
+        return None
+    srv = active_service
+    if srv is None:
+        tid = resolve_track_id_for_model_version(model_version or getattr(result, "model_version", None))
+        if not is_track_bundle_available(tid):
+            return None
+        try:
+            srv = get_prediction_service(track_id=tid)
+        except Exception:
+            return None
+    return generate_saliency_report(
+        service=srv,
+        sanitized_image=image,
+        predicted_class=result.predicted_class,
+        class_probabilities=dict(result.class_probabilities),
+        risk_flags=list(result.risk_flags),
+    )

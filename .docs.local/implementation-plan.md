@@ -1,8 +1,8 @@
 # Skin Lesion Classifier — DINOv2 Implementation Plan (Revised)
 
-**Document Version:** 1.5.0 (Adds Phase 10: Visual RAG Atlas & Persona-Tailored Nearest-Neighbor Retrieval)  
-**Audit Date:** 2026-11-28 (Phases 0–8 audited 2026-11-24 at `49e0c35`; Phase 9 completed 2026-11-28)  
-**Git Revision:** `d0a6e2e` (`main`)  
+**Document Version:** 1.6.0 (Adds Phase 11: FastAPI Service Adapter, Next.js Web Frontend & Demo Seeding)  
+**Audit Date:** 2026-11-30 (Phases 0–8 audited 2026-11-24 at `49e0c35`; Phase 9 completed 2026-11-28; Phase 10 & 11 audited 2026-11-30 at `33ba653`)  
+**Git Revision:** `33ba653` (`main`)  
 **Primary Backbone:** Pretrained DINOv2 Vision Transformer (`dinov2_vits14`, 384-dim, 14×14 patch size) + 7-class linear head  
 **Extended Backbones & Ensembles:** DINOv2-LoRA (`r=8, alpha=16`), ConvNeXt-Tiny (Stage 3 + Head fine-tuned), ViT + CNN Late Fusion Ensemble  
 **Dataset:** HAM10000 (10,015 dermatoscopic images, 7 classes)  
@@ -21,7 +21,7 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 | **Deployment Checkpoint** | Best fold model with its own calibration (§13) | Median OOF-performance fold (§2.5) | **Reconciled:** Served bundle is the top fold selected by inner-validation criterion (max high-risk recall at specificity $\ge 0.80$). Model card explicitly distinguishes single-fold bundle from pooled 5-fold CV metrics. |
 | **Data Persistence & Privacy** | UC-02 implies automatic storage after inference | Strict opt-in consent only (§1.6, §3.8) | **Follows SDD:** Strict opt-in user consent. Uploads and predictions remain in memory by default; stored only when user explicitly toggles consent. |
 | **High-Risk Specificity** | Point estimates at $\ge 80\%$ specificity (§9) | Sensitivity targets listed without explicit per-class formula (§3.7) | **Follows PRD & SDD:** Threshold search explicitly enforces a hard constraint of per-class specificity $\ge 0.80$. |
-| **Users, Roles & Authentication** | Not specified (single anonymous user) | Not specified | **Phase 9 Extension:** Two personas (`doctor`, `ml_reviewer`) with username/password + 1-click demo sign-in and revocable cookie sessions, implemented **entirely inside Streamlit + SQLite**. |
+| **Users, Roles & Authentication** | Not specified (single anonymous user) | Not specified | **Phase 9 & Phase 11 Extension:** Two personas (`doctor`, `ml_reviewer`) with username/password + 1-click demo sign-in and revocable cookie sessions, implemented in SQLite + Streamlit (Phase 9) and exposed via FastAPI + HttpOnly cookies for the Next.js web frontend (Phase 11). |
 | **Visual RAG & Reference Atlas** | Not specified | Optional interpretability extension | **Phase 10 Extension:** Cosine similarity retrieval over L2-normalized 384-d `DINOv2-LoRA` embeddings (`DINOv2Classifier.extract_features`) with strict **`lesion_id` deduplication** and persona-tailored views (Doctor Reference Atlas vs. ML Reviewer Embedding Neighborhood & OOF Counterfactual Inspector). |
 
 ---
@@ -33,7 +33,7 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 #### Step 0.1 — Repository Structure & Packaging
 - Setup packaging and environment files:
   - `pyproject.toml` (setuptools build, `src/` layout, pytest config)
-  - `requirements.txt` (torch, torchvision, timm, numpy, pandas, scikit-learn, scipy, albumentations, opencv-python-headless, Pillow, PyYAML, streamlit, plotly, matplotlib, seaborn, pytest)
+  - `requirements.txt` (torch, torchvision, numpy, pandas, scikit-learn, scipy, albumentations, opencv-python-headless, Pillow, PyYAML, streamlit, fastapi, uvicorn, matplotlib, plotly, seaborn, pytest)
   - `README.md` (project overview, dataset instructions, directory map)
   - `configs/config.yaml` (full schema per SDD §10.3)
   - `docs/schema.sql` (complete SQLite DDL with all 4 tables, indexes, cascading deletes)
@@ -255,11 +255,11 @@ Before finalizing the operational steps, conflicts between the PRD and the Softw
 
 ---
 
-### Phase 9: Dual Personas, Authentication & Role-Scoped Case History / Audit (Planned)
+### Phase 9: Dual Personas, Authentication & Role-Scoped Case History / Audit (Complete)
 
 **Goal:** Turn the single-user research workspace into a two-persona workstation — a **Doctor** who triages and keeps their own case notes, and an **ML Reviewer** who inspects model telemetry and adjudicates every saved case — without leaving Streamlit + SQLite.
 
-**Out of scope for Phase 9:** Visual RAG / FAISS, VLM/LLM copilot, longitudinal multi-visit tracking, FastAPI/Next.js, external identity providers (OAuth/OIDC).
+**Out of scope for Phase 9:** Visual RAG / FAISS, VLM/LLM copilot, longitudinal multi-visit tracking, external identity providers (OAuth/OIDC). *(Note: FastAPI and Next.js were out of scope for Phase 9 and subsequently delivered in Phase 11.)*
 
 #### Step 9.0 — Codebase Findings Driving the Design
 
@@ -545,7 +545,7 @@ flowchart TD
 
 ---
 
-### Phase 10: Visual RAG Atlas & Persona-Tailored Nearest-Neighbor Retrieval (In Progress)
+### Phase 10: Visual RAG Atlas & Persona-Tailored Nearest-Neighbor Retrieval (Complete)
 
 **Goal:** Pair every prediction with an instant, transparent **Visual RAG (Retrieval-Augmented Generation / Reference Atlas)** lookup over 384-dimensional L2-normalized **DINOv2-LoRA** embeddings (`DINOv2Classifier.extract_features`), strictly deduplicated by `lesion_id` and tailored to each persona.
 
@@ -581,9 +581,45 @@ flowchart TD
 
 ---
 
+### Phase 11: FastAPI Service Adapter, Next.js Web Frontend & Demo Seeding (Complete)
+
+**Goal:** Expose the Python inference, Visual RAG, authentication, and persistence services over an HTTP API (`FastAPI`) and deliver a modern Next.js web frontend (`dermaai-web`) alongside the Streamlit dashboard.
+
+#### Step 11.1 — FastAPI Backend Adapter (`src/skin_lesion/api/main.py`, `scripts/run_api.py`)
+- `create_app()` in `src/skin_lesion/api/main.py` exposes REST endpoints (`/api/health`, `/api/auth/*`, `/api/workspace`, `/api/images/quality-check`, `/api/predictions/analyze`, `/api/predictions/compare`, `/api/predictions/{analysis_id}/save`, `/api/cases`, `/api/cases/export.csv`, `/api/cases/{prediction_id}/*`, `/api/reference-atlas/{image_id}`, `/api/metrics`, `/api/model-card`).
+- Enforces HttpOnly `SameSite=Lax` cookie sessions (`derma_session`), origin validation (`DERMAAI_ALLOWED_ORIGINS`, defaulting to `http://localhost:3000,http://127.0.0.1:3000`), role-based access (`doctor` vs. `ml_reviewer`), and short-lived server-side pending analysis tokens for post-inference consent.
+- `scripts/run_api.py` launches Uvicorn on `DERMAAI_API_HOST:DERMAAI_API_PORT` (default `127.0.0.1:8000`).
+
+#### Step 11.2 — Next.js Web Application (`frontend/`)
+- Built with Next.js 16, React 19, Tailwind CSS v4, Framer Motion, and Lucide (`frontend/package.json`, `frontend/next.config.ts`).
+- Routes & components:
+  - `/` (`src/app/page.tsx`, `src/components/landing-page.tsx`, `src/components/research-workflow.tsx`, `src/components/site-header.tsx`)
+  - `/login` (`src/app/login/page.tsx`, `src/components/login-page.tsx`)
+  - `/workspace` (`src/app/workspace/page.tsx`, `src/components/workspace-client.tsx`, `src/components/workspace-header.tsx`)
+  - `/model-card` (`src/app/model-card/page.tsx`) and `/documentation` (`src/app/documentation/page.tsx`)
+- Server-side Node.js API proxy (`frontend/src/app/api/[...path]/route.ts`) forwards `/api/*` requests and `Set-Cookie` headers to `DERMAAI_API_ORIGIN` (default `http://127.0.0.1:8000`).
+
+#### Step 11.3 — Demo Data Seeding (`scripts/seed_demo_data.py`)
+- Idempotently seeds realistic demo clinical cases, clinical notes, and ML reviews for `demo_doctor` and `demo_reviewer`, enabling 1-click sample Visual RAG and review queue exploration.
+
+#### Step 11.4 — API Integration Tests (`tests/test_api.py`)
+- HTTP integration suite using FastAPI `TestClient` and isolated SQLite databases covering signup/login/demo/logout, HttpOnly cookies, origin enforcement, quality gate, prediction analysis, post-inference consent saving, role-scoped case history, clinical notes, ML reviews, and CSV export.
+
+#### Step 11.5 — Multi-Backbone Grad-CAM & Ensemble Late-Fusion Saliency (`src/skin_lesion/inference/saliency.py`, `tests/test_saliency.py`)
+- **Hybrid Branch-Specific Attribution Engine:**
+  - **DINOv2 (`dinov2_vits14` / `lora`):** $16 \times 16$ patch-grid last-block Grad-CAM blended with LayerNormed patch-token linear-head projection (`Token-CAM`).
+  - **ConvNeXt-Tiny (`convnext_tiny`):** $7 \times 7$ spatial Grad-CAM on Stage-3 convolutional features (`backbone.features`).
+  - **ViT + CNN Ensemble (`ensemble`):** Bicubic-upsampled $224 \times 224$ late-fusion consensus map ($0.50 \cdot H_{\text{ViT}} + 0.50 \cdot H_{\text{CNN}}$) with quantitative branch overlap metrics (`spatial_cosine_similarity`, `hotspot_iou`, `focus_area_ratio`, and `peak_xy`).
+  - **Contrastive Target Selection:** Automatically computes attribution for both the **Primary Top-1 Class ($\hat{y}$)** and a **Secondary Contrastive Class ($c_{\text{alt}}$)** (prioritizing any triggered high-risk alert class $\neq \hat{y}$, or the #2 ranked differential class).
+- **Persona-Differentiated Surfaces (Streamlit & Next.js + FastAPI):**
+  - **Doctor (`Upload & Triage` and `My Case History` Case Details):** Side-by-side $224 \times 224$ evaluated field and Consensus Grad-CAM focus overlay with a toggle between Primary Category and High-Risk / #2 Differential focus.
+  - **ML Reviewer (`Inference Lab` and `Review Queue` Case Details):** 3-panel architectural decomposition (**DINOv2-LoRA $16\times16$** vs. **ConvNeXt-Tiny $7\times7$** vs. **Late-Fusion Consensus**), target class switcher, and spatial agreement telemetry (`ViT–CNN spatial cosine`, `hotspot IoU`, `hotspot area %`, `peak (x, y)`) to support shortcut/artifact auditing.
+
+---
+
 ## 3. Progress Audit Summary
 
-**Audit Date:** 2026-11-24 | **Revision:** `49e0c35` (`main`)
+**Audit Date:** 2026-11-30 | **Revision:** `33ba653` (`main`)
 
 | Step | Milestone | Status | Details |
 |:---:|---|:---:|---|
@@ -643,11 +679,16 @@ flowchart TD
 | **10.3** | Live Embedding Capture in Prediction Services | ✅ Complete | Zero-overhead 384-d DINOv2 feature extraction in `PredictionService` & `EnsemblePredictionService` |
 | **10.4** | Persona-Differentiated Visual RAG UI | ✅ Complete | Doctor Reference Atlas (Top-3 + histo/site metadata) vs. ML Reviewer Embedding & Counterfactual Inspector |
 | **10.5** | Visual RAG Unit & AppTest Verification | ✅ Complete | `tests/test_visual_rag.py` testing dedup, cosine math, counterfactuals, and UI integration |
+| **11.1** | FastAPI Service Adapter | ✅ Complete | `src/skin_lesion/api/main.py` & `scripts/run_api.py` exposing auth, inference, Visual RAG, cases, metrics & model card |
+| **11.2** | Next.js Web Application & Proxy | ✅ Complete | `frontend/` (Next.js 16 + React 19 + Tailwind v4) with landing, login, workspace, model-card, docs & `/api/[...path]` proxy |
+| **11.3** | Demo Data Seeding | ✅ Complete | `scripts/seed_demo_data.py` seeding demo cases, clinical notes & ML reviews |
+| **11.4** | FastAPI Integration Tests | ✅ Complete | `tests/test_api.py` covering auth, cookies, origin checks, inference, scoping, reviews & CSV export |
+| **11.5** | Multi-Backbone Grad-CAM & Ensemble Saliency | ✅ Complete | `src/skin_lesion/inference/saliency.py` & `tests/test_saliency.py` across Streamlit & Next.js/FastAPI personas |
 
 ---
 
 ## 4. Summary
 
-- **Total Steps:** 55
-- **Completed:** 55 (100.0%)
+- **Total Steps:** 60
+- **Completed:** 60 (100.0%)
 - **Pending / In Progress:** 0 (0.0%)

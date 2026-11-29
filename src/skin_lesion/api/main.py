@@ -531,6 +531,14 @@ def create_app(
                     }
         except Exception:
             visual_rag["reason"] = "Visual reference search failed for this image."
+        from skin_lesion.inference.saliency import generate_saliency_report, serialize_saliency_report
+        saliency_report = generate_saliency_report(
+            service=service,
+            sanitized_image=sanitized_image,
+            predicted_class=result.predicted_class,
+            class_probabilities=dict(result.class_probabilities),
+            risk_flags=list(result.risk_flags),
+        )
         return {
             "file_name": file_name,
             "dimensions": {"width": dimensions[0], "height": dimensions[1]},
@@ -543,6 +551,7 @@ def create_app(
             },
             "result": _json_value(result),
             "clinical_summary": clinical_summary,
+            "saliency": serialize_saliency_report(saliency_report),
             "visual_rag": visual_rag,
             "decision_trace": _json_value(decision_trace),
             "latency_ms": elapsed_s * 1000,
@@ -754,6 +763,48 @@ def create_app(
         output = io.BytesIO()
         image.save(output, format="PNG")
         return StreamingResponse(iter([output.getvalue()]), media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+    @app.get("/api/cases/{prediction_id}/saliency")
+    def case_saliency(prediction_id: str, request: Request):
+        user = current_user(request)
+        manager = services_for(request).history
+        record = manager.get_case(prediction_id, actor=user)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Case not found or not accessible.")
+        image = manager.load_image(record)
+        if image is None:
+            return {"available": False, "reason": "Stored case image is unavailable."}
+        from skin_lesion.app.services import compute_case_saliency_report, resolve_track_id_for_model_version
+        from skin_lesion.dataclasses import PredictionResult
+        from skin_lesion.inference.saliency import generate_saliency_report, serialize_saliency_report
+
+        pseudo_res = PredictionResult(
+            predicted_class=record.predicted_class,
+            confidence=record.confidence,
+            class_probabilities=dict(record.probabilities),
+            is_inconclusive=record.inconclusive,
+            risk_flags=list(record.risk_flags),
+            model_version=record.model_version,
+            config_hash=record.config_hash or "",
+            quality_gate_passed=record.quality_gate_passed,
+            blur_score=record.blur_score or 0.0,
+        )
+        if request.app.state.prediction_service_factory is not None:
+            tid = resolve_track_id_for_model_version(record.model_version)
+            try:
+                srv = request.app.state.prediction_service_factory(track_id=tid)
+                rep = generate_saliency_report(
+                    service=srv,
+                    sanitized_image=image,
+                    predicted_class=pseudo_res.predicted_class,
+                    class_probabilities=dict(pseudo_res.class_probabilities),
+                    risk_flags=list(pseudo_res.risk_flags),
+                )
+            except Exception:
+                rep = None
+        else:
+            rep = compute_case_saliency_report(image, pseudo_res, model_version=record.model_version)
+        return serialize_saliency_report(rep)
 
     @app.get("/api/reference-atlas/{image_id}")
     def reference_atlas_image(image_id: str, request: Request):

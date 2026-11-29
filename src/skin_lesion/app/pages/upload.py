@@ -21,6 +21,7 @@ from skin_lesion.app.context import analysis_view, current_context, set_upload_c
 from skin_lesion.app.services import (
     MODEL_TRACKS,
     REVIEWER_TRACK_IDS,
+    compute_case_saliency_report,
     extract_dinov2_query_embedding,
     get_prediction_service,
     get_track,
@@ -31,6 +32,7 @@ from skin_lesion.dataclasses import PredictionResult, UserRecord
 from skin_lesion.exceptions import QualityGateError
 from skin_lesion.inference.decision_policy import DecisionPolicy
 from skin_lesion.inference.quality_gate import QualityGate
+from skin_lesion.inference.saliency import SaliencyReport, render_heatmap_overlay
 
 
 def _render_quality_badge_for_persona(
@@ -320,6 +322,156 @@ def _format_patient_site(neighbor: Any) -> str:
     return " · ".join(tokens) if tokens else "Anatomical metadata unavailable"
 
 
+def _render_doctor_saliency_panel(
+    saliency_report: Optional[SaliencyReport],
+    result: PredictionResult,
+    key_prefix: str = "upload",
+) -> None:
+    if saliency_report is None:
+        return
+
+    section(
+        "VISUAL FOCUS & DERMOSCOPIC SALIENCY (GRAD-CAM)",
+        "Class-discriminative spatial attribution on the 224×224 evaluated field · not a lesion segmentation boundary",
+    )
+
+    primary = saliency_report.primary
+    secondary = saliency_report.secondary
+    active_map = primary
+
+    if secondary is not None:
+        p_title = CLASS_CLINICAL_LABELS.get(primary.target_class, primary.target_class.upper())
+        s_title = CLASS_CLINICAL_LABELS.get(secondary.target_class, secondary.target_class.upper())
+        sec_tag = (
+            "High-risk alert focus"
+            if secondary.role_label == "competing_high_risk"
+            else "Differential (#2) focus"
+        )
+        options = [
+            f"Primary category: {p_title} ({primary.target_probability:.1%})",
+            f"{sec_tag}: {s_title} ({secondary.target_probability:.1%})",
+        ]
+        choice = st.radio(
+            "Inspect spatial attribution for",
+            options=options,
+            horizontal=True,
+            key=f"doc_saliency_target_{key_prefix}",
+        )
+        if choice == options[1]:
+            active_map = secondary
+
+    c_left, c_right = st.columns(2)
+    with c_left:
+        st.image(saliency_report.crop_image, width="stretch")
+        st.caption("Evaluated 224 × 224 center-cropped dermoscopic field")
+    with c_right:
+        overlay_img = render_heatmap_overlay(saliency_report.crop_image, active_map.fused_heatmap)
+        st.image(overlay_img, width="stretch")
+        target_label = CLASS_CLINICAL_LABELS.get(active_map.target_class, active_map.target_class.upper())
+        method_tag = "ViT + CNN consensus Grad-CAM" if saliency_report.is_ensemble else "Grad-CAM focus overlay"
+        st.caption(
+            f"{method_tag} for {target_label} ({active_map.target_class}) · "
+            f"hotspot covers {active_map.focus_area_ratio:.0%} of field (white contour ≥ 55%)"
+        )
+
+    if saliency_report.is_ensemble and active_map.spatial_cosine_similarity is not None:
+        cos_sim = active_map.spatial_cosine_similarity
+        agreement_msg = (
+            f"High spatial agreement ({cos_sim:.0%} cosine overlap) between DINOv2-LoRA and ConvNeXt-Tiny focus regions."
+            if cos_sim >= 0.70
+            else f"Moderate/complementary spatial overlap ({cos_sim:.0%}) between global ViT patches and local CNN features."
+        )
+        st.caption(f"Architectural consensus: {agreement_msg}")
+
+
+def _render_reviewer_saliency_inspector(
+    saliency_report: Optional[SaliencyReport],
+    result: PredictionResult,
+    key_prefix: str = "upload",
+) -> None:
+    if saliency_report is None:
+        return
+
+    subtitle = (
+        "DINOv2-LoRA (16×16 patch Grad-CAM + Token-CAM) · ConvNeXt-Tiny (7×7 Stage-3 Grad-CAM) · 0.50/0.50 Late Fusion"
+        if saliency_report.is_ensemble
+        else f"Method: {saliency_report.method} · class-discriminative spatial activation"
+    )
+    section("GRAD-CAM SPATIAL ATTRIBUTION & BRANCH DECOMPOSITION", subtitle)
+
+    primary = saliency_report.primary
+    secondary = saliency_report.secondary
+    active_map = primary
+
+    if secondary is not None:
+        p_title = CLASS_CLINICAL_LABELS.get(primary.target_class, primary.target_class.upper())
+        s_title = CLASS_CLINICAL_LABELS.get(secondary.target_class, secondary.target_class.upper())
+        sec_role = (
+            "Flagged high-risk competitor"
+            if secondary.role_label == "competing_high_risk"
+            else "Rank #2 contrastive competitor"
+        )
+        options = [
+            f"Top-1 predicted: {primary.target_class.upper()} · {p_title} ({primary.target_probability:.2%})",
+            f"{sec_role}: {secondary.target_class.upper()} · {s_title} ({secondary.target_probability:.2%})",
+        ]
+        choice = st.selectbox(
+            "Target class for gradient attribution",
+            options=options,
+            index=0,
+            key=f"rev_saliency_target_{key_prefix}",
+        )
+        if choice == options[1]:
+            active_map = secondary
+
+    sm1, sm2, sm3, sm4 = st.columns(4)
+    sm1.metric("Attributed class", f"{active_map.target_class.upper()} ({active_map.target_probability:.1%})")
+    sm2.metric("Hotspot area (≥0.50)", f"{active_map.focus_area_ratio:.1%}")
+    if saliency_report.is_ensemble and active_map.spatial_cosine_similarity is not None:
+        sm3.metric("ViT–CNN spatial cosine", f"{active_map.spatial_cosine_similarity:.4f}")
+        sm4.metric("ViT–CNN hotspot IoU", f"{(active_map.hotspot_iou or 0.0):.4f}")
+    else:
+        grid_desc = (
+            f"{saliency_report.vit_grid_size[0]}×{saliency_report.vit_grid_size[1]} patches"
+            if saliency_report.vit_grid_size
+            else (
+                f"{saliency_report.cnn_grid_size[0]}×{saliency_report.cnn_grid_size[1]} cells"
+                if saliency_report.cnn_grid_size
+                else "224×224"
+            )
+        )
+        sm3.metric("Native resolution", grid_desc)
+        sm4.metric("Peak (x, y)", f"({active_map.peak_xy[0]:.2f}, {active_map.peak_xy[1]:.2f})")
+
+    if saliency_report.is_ensemble and active_map.vit_heatmap is not None and active_map.cnn_heatmap is not None:
+        col_vit, col_cnn, col_fused = st.columns(3)
+        with col_vit:
+            st.image(render_heatmap_overlay(saliency_report.crop_image, active_map.vit_heatmap), width="stretch")
+            st.caption("DINOv2-LoRA · 16×16 patch Grad-CAM + Token-CAM")
+        with col_cnn:
+            st.image(render_heatmap_overlay(saliency_report.crop_image, active_map.cnn_heatmap), width="stretch")
+            st.caption("ConvNeXt-Tiny · 7×7 Stage-3 spatial Grad-CAM")
+        with col_fused:
+            st.image(render_heatmap_overlay(saliency_report.crop_image, active_map.fused_heatmap), width="stretch")
+            st.caption(
+                f"Late-Fusion Consensus (0.50 ViT + 0.50 CNN) · peak ({active_map.peak_xy[0]:.2f}, {active_map.peak_xy[1]:.2f})"
+            )
+    else:
+        col_raw, col_cam = st.columns(2)
+        with col_raw:
+            st.image(saliency_report.crop_image, width="stretch")
+            st.caption("Evaluated 224 × 224 center-cropped field")
+        with col_cam:
+            st.image(render_heatmap_overlay(saliency_report.crop_image, active_map.fused_heatmap), width="stretch")
+            st.caption(
+                f"{saliency_report.method} overlay · peak ({active_map.peak_xy[0]:.2f}, {active_map.peak_xy[1]:.2f})"
+            )
+    st.caption(
+        "Shortcut & artifact audit: verify that high-activation contours (white outline ≥ 55%) center on lesion "
+        "structures rather than peripheral vignette borders, ruler markings, or hair occlusion."
+    )
+
+
 def _render_doctor_visual_rag_atlas(result: PredictionResult, query_embedding: Any) -> None:
     rag_index = get_visual_rag_index()
     if rag_index is None or query_embedding is None:
@@ -548,9 +700,12 @@ def render(
                     blur_score=float(active_view.get("blur_score") or 0.0),
                 )
                 emb = extract_dinov2_query_embedding(active_img, active_service=service)
+                sal = compute_case_saliency_report(active_img, pseudo_res, active_service=service)
                 if is_reviewer and not preview_as_doctor:
+                    _render_reviewer_saliency_inspector(sal, pseudo_res, key_prefix="active_ctx")
                     _render_reviewer_visual_rag_inspector(pseudo_res, emb)
                 else:
+                    _render_doctor_saliency_panel(sal, pseudo_res, key_prefix="active_ctx")
                     _render_doctor_visual_rag_atlas(pseudo_res, emb)
         else:
             rag_idx = get_visual_rag_index()
@@ -651,6 +806,7 @@ def render(
                     "image": sanitized,
                     "breakdown": getattr(service, "last_member_breakdown", None),
                     "embedding": extract_dinov2_query_embedding(sanitized, active_service=service),
+                    "saliency": compute_case_saliency_report(sanitized, result, active_service=service),
                 }
                 st.session_state["derma_prediction"] = cached
         result, elapsed = cached["result"], cached["elapsed"]
@@ -660,6 +816,10 @@ def render(
         if query_embedding is None:
             query_embedding = extract_dinov2_query_embedding(sanitized, active_service=service)
             cached["embedding"] = query_embedding
+        saliency_report = cached.get("saliency")
+        if saliency_report is None and "saliency" not in cached:
+            saliency_report = compute_case_saliency_report(sanitized, result, active_service=service)
+            cached["saliency"] = saliency_report
         active_context = current_context()
         if generated or active_context is None:
             set_upload_context(
@@ -679,10 +839,12 @@ def render(
 
         if is_reviewer and not preview_as_doctor:
             _render_reviewer_telemetry(result, elapsed, service, dimensions)
+            _render_reviewer_saliency_inspector(saliency_report, result, key_prefix=digest[:12])
             _render_reviewer_visual_rag_inspector(result, query_embedding)
             _render_cross_model_comparison(payload)
         else:
             _render_doctor_result(result, view)
+            _render_doctor_saliency_panel(saliency_report, result, key_prefix=digest[:12])
             _render_doctor_visual_rag_atlas(result, query_embedding)
 
         st.markdown("", unsafe_allow_html=True)

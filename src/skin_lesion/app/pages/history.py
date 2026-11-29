@@ -14,10 +14,12 @@ from skin_lesion.app.auth import require_role
 from skin_lesion.app.components import render_analysis_context, section
 from skin_lesion.app.context import clear_context_if_case, set_history_context
 from skin_lesion.app.pages.upload import (
+    _render_doctor_saliency_panel,
     _render_doctor_visual_rag_atlas,
+    _render_reviewer_saliency_inspector,
     _render_reviewer_visual_rag_inspector,
 )
-from skin_lesion.app.services import extract_dinov2_query_embedding
+from skin_lesion.app.services import compute_case_saliency_report, extract_dinov2_query_embedding
 from skin_lesion.dataclasses import HistoryRecord, PredictionResult, UserRecord
 from skin_lesion.persistence.history import HistoryManager
 from skin_lesion.persistence.repository import VALID_REVIEW_STATUSES, VALID_REVIEWER_LABELS
@@ -285,6 +287,8 @@ def _render_my_cases(manager: HistoryManager, user: Optional[UserRecord]) -> Non
             blur_score=record.blur_score or 0.0,
         )
         emb = extract_dinov2_query_embedding(case_img)
+        sal = compute_case_saliency_report(case_img, pseudo_res, model_version=record.model_version)
+        _render_doctor_saliency_panel(sal, pseudo_res, key_prefix=f"hist_doc_{record.prediction_id[:10]}")
         _render_doctor_visual_rag_atlas(pseudo_res, emb)
 
     section("CLINICAL NOTES", "Append-only clinical observations · predictions are never modified")
@@ -541,6 +545,8 @@ def _render_review_queue(manager: HistoryManager, user: UserRecord) -> None:
             blur_score=record.blur_score or 0.0,
         )
         emb = extract_dinov2_query_embedding(case_img)
+        sal = compute_case_saliency_report(case_img, pseudo_res, model_version=record.model_version)
+        _render_reviewer_saliency_inspector(sal, pseudo_res, key_prefix=f"hist_rev_{record.prediction_id[:10]}")
         _render_reviewer_visual_rag_inspector(pseudo_res, emb)
 
     all_reviews = manager.list_reviews(record.prediction_id, actor=user)
