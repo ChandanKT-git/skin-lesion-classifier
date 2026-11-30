@@ -418,6 +418,31 @@ def create_app(
             raise HTTPException(status_code=503, detail="Inference could not be completed for the selected model.") from exc
         elapsed_s = time_module.perf_counter() - started
         bundle = getattr(service, "model_bundle", None)
+
+        # Out-of-Distribution (OOD) Dermoscopy Domain Gate: reject non-dermoscopic uploads
+        # (e.g. animals, objects, screenshots) before presenting predictions or saving cases.
+        from skin_lesion.app.services import extract_dinov2_query_embedding, get_visual_rag_index
+        from skin_lesion.inference.ood_gate import DEFAULT_OOD_SIMILARITY_THRESHOLD, check_dermoscopy_domain
+
+        rag_index = get_visual_rag_index()
+        query_embedding = getattr(service, "last_embedding", None)
+        if query_embedding is None and request.app.state.prediction_service_factory is None:
+            query_embedding = extract_dinov2_query_embedding(sanitized_image, active_service=service)
+        ood_threshold = float(
+            cfg.get("quality_gate", {}).get("ood_similarity_threshold", DEFAULT_OOD_SIMILARITY_THRESHOLD)
+        )
+        ood_check = check_dermoscopy_domain(query_embedding, rag_index, threshold=ood_threshold)
+        if ood_check is not None and not ood_check.is_in_domain:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": ood_check.reason,
+                    "ood_rejected": True,
+                    "top_similarity": ood_check.top_similarity,
+                    "threshold": ood_check.threshold,
+                },
+            )
+
         decision_trace = None
         if bundle is not None and hasattr(service, "decision_policy"):
             decision_trace = service.decision_policy.explain(
@@ -479,14 +504,9 @@ def create_app(
         })
         visual_rag: dict[str, Any] = {"available": False, "reason": "Visual reference search is unavailable."}
         try:
-            from skin_lesion.app.services import extract_dinov2_query_embedding, get_visual_rag_index
-            rag_index = get_visual_rag_index()
             if rag_index is None:
                 visual_rag["reason"] = "The reference embedding index could not be loaded."
             else:
-                query_embedding = getattr(service, "last_embedding", None)
-                if query_embedding is None and request.app.state.prediction_service_factory is None:
-                    query_embedding = extract_dinov2_query_embedding(sanitized_image, active_service=service)
                 if query_embedding is None:
                     visual_rag["reason"] = "A DINOv2 embedding could not be generated for this model track."
                 else:

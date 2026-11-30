@@ -125,12 +125,37 @@ const classLabels: Record<string, string> = {
 };
 const reviewTags = ["mel_nv_confusion", "borderline_focus", "hair_occlusion", "ruler_or_ink_artifact", "vignette_border", "low_contrast_lesion", "rare_class_underconfidence", "out_of_distribution"];
 
+class ApiRequestError extends Error {
+  status: number;
+  detailObj: JsonObject | null;
+
+  constructor(message: string, status: number, detailObj: JsonObject | null = null) {
+    super(message);
+    this.status = status;
+    this.detailObj = detailObj;
+  }
+}
+
+type AnalysisErrorState = {
+  message: string;
+  kind: "ood" | "quality" | "generic";
+  topSimilarity?: number;
+  threshold?: number;
+  blurScore?: number;
+};
+
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, cache: "no-store" });
   const data = await response.json().catch(() => ({})) as JsonObject;
   if (!response.ok) {
     const detail = data.detail;
-    throw new Error(typeof detail === "string" ? detail : detail ? JSON.stringify(detail) : `Request failed (${response.status}).`);
+    if (typeof detail === "string") throw new ApiRequestError(detail, response.status);
+    if (detail && typeof detail === "object") {
+      const obj = detail as JsonObject;
+      const msg = typeof obj.message === "string" ? obj.message : JSON.stringify(detail);
+      throw new ApiRequestError(msg, response.status, obj);
+    }
+    throw new ApiRequestError(`Request failed (${response.status}).`, response.status);
   }
   return data as T;
 }
@@ -198,6 +223,7 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [error, setError] = useState("");
+  const [analysisError, setAnalysisError] = useState<AnalysisErrorState | null>(null);
   const [fileError, setFileError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollToCaseOnLoad = useRef(false);
@@ -338,6 +364,7 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
   function acceptFile(selected: File | null) {
     setFileError("");
     setError("");
+    setAnalysisError(null);
     setAnalysis(null);
     setQualityCheck(null);
     setComparisons(null);
@@ -363,6 +390,7 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
     if (!file || !tracks.find((item) => item.id === track)?.available) return;
     setAnalysisBusy(true);
     setError("");
+    setAnalysisError(null);
     setAnalysis(null);
     setComparisons(null);
     try {
@@ -379,7 +407,32 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
       setAnalysis(result);
       if (result.saved_case) setActionMessage("Case saved");
     } catch (runError) {
-      setError(runError instanceof Error ? runError.message : "Analysis could not be completed.");
+      const msg = runError instanceof Error ? runError.message : "Analysis could not be completed.";
+      setError(msg);
+      if (runError instanceof ApiRequestError && runError.detailObj) {
+        const obj = runError.detailObj;
+        if (obj.ood_rejected === true) {
+          setAnalysisError({
+            message: msg,
+            kind: "ood",
+            topSimilarity: typeof obj.top_similarity === "number" ? obj.top_similarity : undefined,
+            threshold: typeof obj.threshold === "number" ? obj.threshold : undefined,
+          });
+        } else if (typeof obj.blur_score === "number" || /quality|blur|resolution/i.test(msg)) {
+          setAnalysisError({
+            message: msg,
+            kind: "quality",
+            blurScore: typeof obj.blur_score === "number" ? obj.blur_score : undefined,
+          });
+        } else {
+          setAnalysisError({ message: msg, kind: "generic" });
+        }
+      } else {
+        setAnalysisError({
+          message: msg,
+          kind: /quality|blur|resolution|format/i.test(msg) ? "quality" : "generic",
+        });
+      }
     } finally {
       setAnalysisBusy(false);
     }
@@ -613,7 +666,7 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
                 )}
                 <div className="workspace-analysis-footer"><span><Activity size={17} /> Image is processed for this analysis. Saving a case is optional.</span><button type="button" disabled={!file || analysisBusy || !tracks.find((item) => item.id === track)?.available} className="button button-primary workspace-analyze-button" onClick={() => void runAnalysis()}>{analysisBusy ? "Analyzing..." : "Analyze image"} <ArrowRight size={17} /></button></div>
               </section>
-              <section className="ws-panel ws-results-panel"><div className="ws-results-heading"><h3><ChartNoAxesCombined size={18} /> Analysis results</h3>{analysis && <span className="ws-analysis-complete">Analysis complete</span>}</div>{analysis ? <><AnalysisResultView analysis={analysis} user={user} previewAsDoctor={viewAsDoctor} consent={consent} setConsent={setConsent} onSave={() => void saveAnalysis()} saving={saveBusy} />{error && <p className="workspace-file-error" role="alert">{error}</p>}</> : analysisBusy ? <div className="ws-results-empty"><Activity size={30} /><h3>Analysis in progress</h3><p>The configured model is processing this image. Results will appear here when inference completes.</p></div> : error ? <div className="ws-results-empty"><ShieldAlert size={30} /><h3>Analysis could not be completed</h3><p role="alert">{error}</p></div> : <div className="ws-results-empty"><div className="ws-results-illustration" aria-hidden="true"><div className="ws-preview-window"><div className="ws-preview-topbar"><i /><i /><i /></div><span className="ws-preview-lesion" /><span className="ws-preview-copy"><i /><i /><i /></span></div></div><h3>Your analysis will appear here</h3><p>Upload a dermoscopic image and click &quot;Analyze image&quot; to view classification results, calibrated confidence, and clinical triage information.</p><aside className="ws-research-note"><ShieldAlert size={21} /><span><strong>Research use only</strong><small>This tool supports research and clinician review. It does not provide a diagnosis or replace professional judgment.</small></span></aside></div>}</section>
+              <section className="ws-panel ws-results-panel"><div className="ws-results-heading"><h3><ChartNoAxesCombined size={18} /> Analysis results</h3>{analysis && <span className="ws-analysis-complete">Analysis complete</span>}{!analysis && analysisError && <span className={`ws-analysis-rejected is-${analysisError.kind}`}>{analysisError.kind === "ood" ? "Out-of-distribution" : analysisError.kind === "quality" ? "Quality check failed" : "Unavailable"}</span>}</div>{analysis ? <><AnalysisResultView analysis={analysis} user={user} previewAsDoctor={viewAsDoctor} consent={consent} setConsent={setConsent} onSave={() => void saveAnalysis()} saving={saveBusy} />{error && <p className="workspace-file-error" role="alert">{error}</p>}</> : analysisBusy ? <div className="ws-results-empty"><Activity size={30} /><h3>Analysis in progress</h3><p>The configured model is processing this image. Results will appear here when inference completes.</p></div> : analysisError ? <AnalysisErrorCard err={analysisError} role={user.role} previewAsDoctor={viewAsDoctor} track={track} onReplace={() => inputRef.current?.click()} /> : <div className="ws-results-empty"><div className="ws-results-illustration" aria-hidden="true"><div className="ws-preview-window"><div className="ws-preview-topbar"><i /><i /><i /></div><span className="ws-preview-lesion" /><span className="ws-preview-copy"><i /><i /><i /></span></div></div><h3>Your analysis will appear here</h3><p>Upload a dermoscopic image and click &quot;Analyze image&quot; to view classification results, calibrated confidence, and clinical triage information.</p><aside className="ws-research-note"><ShieldAlert size={21} /><span><strong>Research use only</strong><small>This tool supports research and clinician review. It does not provide a diagnosis or replace professional judgment.</small></span></aside></div>}</section>
             </div>
             {analysis && (
               <div className="ws-analysis-workbench">
@@ -945,6 +998,137 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
       </div>
     </main>
     </>
+  );
+}
+
+function AnalysisErrorCard({
+  err,
+  role,
+  previewAsDoctor,
+  track,
+  onReplace,
+}: {
+  err: AnalysisErrorState;
+  role: Role;
+  previewAsDoctor: boolean;
+  track: string;
+  onReplace: () => void;
+}) {
+  const isReviewer = role === "ml_reviewer" && !previewAsDoctor;
+  const isOod = err.kind === "ood";
+  const isQuality = err.kind === "quality";
+
+  const title = isReviewer
+    ? isOod
+      ? "OOD gate rejected non-dermoscopic input"
+      : isQuality
+        ? "QualityGate rejected input image"
+        : "Inference pipeline returned an error"
+    : isOod
+      ? "This image does not look like a dermoscopic scan"
+      : isQuality
+        ? "Image clarity is too low to evaluate"
+        : "Analysis could not be completed right now";
+
+  const kicker = isReviewer
+    ? isOod
+      ? "DOMAIN GATE · OOD REJECTION"
+      : isQuality
+        ? "QUALITY GATE · PRE-INFERENCE CHECK"
+        : "INFERENCE SERVICE · RUNTIME"
+    : isOod
+      ? "CLINICAL INPUT CHECK"
+      : isQuality
+        ? "IMAGE CLARITY CHECK"
+        : "CLINICAL SUPPORT NOTICE";
+
+  const doctorSummary = isOod
+    ? "DermaAI only evaluates close-up dermoscopic skin lesion photographs. General photos, objects, or wide-field shots are blocked so they do not produce misleading lesion risk scores."
+    : isQuality
+      ? "The uploaded photograph is too blurry, dark, or low-resolution for reliable lesion assessment. Please retake or upload a sharper dermoscopic image."
+      : "The automated assessment service could not process this image right now. Please try again in a moment or proceed with your standard clinical evaluation.";
+
+  return (
+    <div className={`ws-error-card is-${err.kind}`} role="alert">
+      <div className="ws-error-head">
+        <span className="ws-error-icon">
+          {isOod || isQuality ? <ShieldAlert size={20} /> : <CircleAlert size={20} />}
+        </span>
+        <div>
+          <span className="ws-error-kicker">{kicker}</span>
+          <h3>{title}</h3>
+        </div>
+      </div>
+
+      <p className="ws-error-message">{isReviewer ? err.message : doctorSummary}</p>
+
+      {isReviewer ? (
+        <>
+          <div className="ws-error-meta-strip">
+            <span>Track: <code>{track}</code></span>
+            <span>Gate: <code>{isOod ? "dinov2_lora_384d_cosine" : isQuality ? "laplacian_quality_gate" : "inference_api"}</code></span>
+            {isOod && <span>Index: <code>ham10000_rag_index.npz</code></span>}
+          </div>
+
+          {isOod && typeof err.topSimilarity === "number" && typeof err.threshold === "number" && (
+            <div className="ws-error-metrics">
+              <div>
+                <span>Measured dermoscopy similarity</span>
+                <code>{formatPercent(err.topSimilarity)}</code>
+              </div>
+              <div>
+                <span>Minimum domain floor</span>
+                <code>{formatPercent(err.threshold)}</code>
+              </div>
+            </div>
+          )}
+
+          {isQuality && typeof err.blurScore === "number" && (
+            <div className="ws-error-metrics">
+              <div>
+                <span>Measured sharpness (Laplacian)</span>
+                <code>{err.blurScore.toFixed(2)}</code>
+              </div>
+              <div>
+                <span>Minimum sharpness floor</span>
+                <code>20.00</code>
+              </div>
+            </div>
+          )}
+
+          <div className="ws-error-guidance">
+            <span className="ws-error-guidance-title">Diagnostics &amp; verification checklist</span>
+            <ul>
+              <li><Check size={14} /><span>Confirm the test asset is an in-domain dermoscopic lesion crop rather than an OOD natural image</span></li>
+              <li><Check size={14} /><span>Verify focus sharpness (Laplacian &ge; 20.00) and minimum 224 &times; 224 px RGB encoding</span></li>
+              <li><Check size={14} /><span>Check <code>OOD_SIMILARITY_THRESHOLD</code> or <code>/api/predictions/analyze</code> response logs if calibrating</span></li>
+            </ul>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="ws-error-clinical-note">
+            <span>Clinical fallback</span>
+            <p>Do not rely on automated output for this image. Perform direct dermoscopic and clinical examination, or upload a clear close-up lesion scan.</p>
+          </div>
+
+          <div className="ws-error-guidance">
+            <span className="ws-error-guidance-title">Recommended image for screening</span>
+            <ul>
+              <li><Check size={14} /><span>Close-up dermoscopic view centered on the skin lesion</span></li>
+              <li><Check size={14} /><span>Even lighting and sharp focus without motion blur</span></li>
+              <li><Check size={14} /><span>Standard JPEG or PNG photo without heavy cropping artifacts</span></li>
+            </ul>
+          </div>
+        </>
+      )}
+
+      <div className="ws-error-actions">
+        <button type="button" className="ws-secondary-button" onClick={onReplace}>
+          <UploadCloud size={15} /> {isReviewer ? "Upload another test image" : "Choose a different image"}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -1316,6 +1500,9 @@ function MetricsView({ data, role, error, analysis, imageName }: { data: JsonObj
   const precision = report.per_class_precision as Record<string, number> | undefined;
   const f1 = report.per_class_f1 as Record<string, number> | undefined;
   const classOrder = Array.isArray(report.class_order) ? report.class_order as string[] : Object.keys(recalls ?? {});
+  const highRiskKeys = ["mel", "bcc", "akiec"].filter((k) => typeof recalls?.[k] === "number");
+  const meanHighRiskRecall = highRiskKeys.length ? highRiskKeys.reduce((sum, k) => sum + (recalls?.[k] ?? 0), 0) / highRiskKeys.length : null;
+  const macroRecall = classOrder.length && recalls ? classOrder.reduce((sum, k) => sum + (recalls[k] ?? 0), 0) / classOrder.length : null;
   const sampleCount = typeof report.sample_count === "number" ? report.sample_count.toLocaleString() : "Unavailable";
   const high = ((report.high_risk_vs_benign_sensitivity_at_90_specificity as JsonObject | undefined)?.pooled_outer_test as JsonObject | undefined) ?? {};
   const melNevus = (report.mel_nv_confusion && typeof report.mel_nv_confusion === "object" ? report.mel_nv_confusion : {}) as JsonObject;
@@ -1328,7 +1515,7 @@ function MetricsView({ data, role, error, analysis, imageName }: { data: JsonObj
   return <div className="ws-metrics-view"><div className="workspace-section-title"><div><span className="workspace-eyebrow">MODEL EVIDENCE · {String(data.track_id).toUpperCase()}</span><h2>Metrics &amp; audit</h2></div><span className="ws-data-source">{sampleCount} held-out samples</span></div><p className="workspace-description">Image-specific inference appears below when available. Cross-validation scores and the confusion matrix summarize the evaluation dataset.</p>
     <ImageEvidenceSummary analysis={analysis} imageName={imageName} />
     <div className="ws-evidence-subheading"><h3>Dataset evaluation metrics</h3><p>These pooled out-of-fold values describe held-out dataset performance, not the currently uploaded image.</p></div>
-    <div className="ws-metric-grid"><MetricCard label="Macro F1" value={formatNumber(report.macro_f1)} /><MetricCard label="Weighted F1" value={formatNumber(report.weighted_f1)} /><MetricCard label="Calibrated ECE" value={formatNumber(report.ece_after_temperature_scaling)} /><MetricCard label="High-risk sensitivity" value={formatPercent(high.sensitivity)} detail="At 90% validation specificity" /></div>
+    <div className="ws-metric-grid"><MetricCard label="High-risk mean recall" value={formatPercent(meanHighRiskRecall)} detail="Mean recall: mel, bcc, akiec" /><MetricCard label="Macro recall (bal. acc)" value={formatPercent(macroRecall)} detail="Mean recall across 7 classes" /><MetricCard label="High-risk sensitivity" value={formatPercent(high.sensitivity)} detail="At 90% validation specificity" /><MetricCard label="Macro F1" value={formatNumber(report.macro_f1)} detail={`Calibrated ECE ${formatNumber(report.ece_after_temperature_scaling)}`} /></div>
     <ConfusionMatrix report={report} />
     <div className="ws-panel"><h3>Per-class performance</h3><div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1</th><th>Support</th><th>Recall 95% CI</th></tr></thead><tbody>{classOrder.map((code) => { const support = report.per_class_support as Record<string, number> | undefined; const ci = report.per_class_recall_95_ci as Record<string, number[] | {lower:number;upper:number}> | undefined; const interval = ci?.[code]; const ciText = Array.isArray(interval) ? `${formatPercent(interval[0])}–${formatPercent(interval[1])}` : interval && "lower" in interval ? `${formatPercent(interval.lower)}–${formatPercent(interval.upper)}` : "Unavailable"; return <tr key={code}><th>{className(code)}</th><td>{formatPercent(precision?.[code])}</td><td>{formatPercent(recalls?.[code])}</td><td>{formatPercent(f1?.[code])}</td><td>{support?.[code] ?? "Unavailable"}</td><td>{ciText}</td></tr>; })}</tbody></table></div></div>
     <section className="ws-panel ws-provenance-panel"><div className="ws-provenance-heading"><div><h3>Evaluation provenance</h3><p>Training and evaluation details for this report.</p></div><span>{evaluationScope === "full five fold" ? "Full five-fold evaluation" : evaluationScope}</span></div><div className="ws-provenance-grid"><div><small>Evaluation scope</small><strong>{evaluationScope === "full five fold" ? "Full five-fold evaluation" : evaluationScope}</strong></div><div><small>Folds executed</small><strong>{String(summary.n_folds_executed ?? "Unavailable")}</strong></div><div><small>Bootstrap method</small><strong>{bootstrapMethod}</strong></div></div></section>
@@ -1339,7 +1526,7 @@ function MetricsView({ data, role, error, analysis, imageName }: { data: JsonObj
       <section className="ws-panel ws-evidence-detail-card"><div className="ws-evidence-detail-heading"><div><h3>Melanoma and nevus review</h3><p>How often these two classes were confused in held-out predictions.</p></div></div><div className="ws-metric-grid"><MetricCard label="Combined confusion rate" value={formatPercent(melNevus.rate)} /><MetricCard label="Melanoma samples" value={typeof melNevus.mel_support === "number" ? melNevus.mel_support.toLocaleString() : "Unavailable"} /><MetricCard label="Nevus samples" value={typeof melNevus.nv_support === "number" ? melNevus.nv_support.toLocaleString() : "Unavailable"} /></div><div className="ws-directional-confusion"><div><span>Melanoma predicted as nevus</span><strong>{formatPercent(melNevus.mel_to_nv_rate)} <small>{typeof melNevus.mel_to_nv_count === "number" ? `(${melNevus.mel_to_nv_count.toLocaleString()} cases)` : ""}</small></strong></div><div><span>Nevus predicted as melanoma</span><strong>{formatPercent(melNevus.nv_to_mel_rate)} <small>{typeof melNevus.nv_to_mel_count === "number" ? `(${melNevus.nv_to_mel_count.toLocaleString()} cases)` : ""}</small></strong></div></div></section>
     </div>
     {role === "ml_reviewer" && <>
-      {Object.keys(crossTracks).length > 0 && <div className="ws-panel"><h3>Cross-architecture OOF comparison</h3><div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Track</th><th>Macro F1</th><th>Weighted F1</th><th>Calibrated ECE</th><th>Samples</th></tr></thead><tbody>{Object.entries(crossTracks).map(([id, item]) => <tr key={id}><th>{id}{id === data.track_id ? " · active" : ""}</th><td>{formatNumber(item.macro_f1)}</td><td>{formatNumber(item.weighted_f1)}</td><td>{formatNumber(item.ece_after_temperature_scaling)}</td><td>{typeof item.sample_count === "number" ? item.sample_count.toLocaleString() : "Unavailable"}</td></tr>)}</tbody></table></div></div>}
+      {Object.keys(crossTracks).length > 0 && <div className="ws-panel"><h3>Cross-architecture OOF comparison</h3><div className="ws-table-wrap"><table className="ws-data-table"><thead><tr><th>Track</th><th>High-Risk Recall</th><th>Mel Recall</th><th>BCC Recall</th><th>Macro F1</th><th>Calibrated ECE</th><th>Samples</th></tr></thead><tbody>{Object.entries(crossTracks).map(([id, item]) => { const r = (item.per_class_recall as Record<string, number> | undefined) ?? {}; const hr = ["mel", "bcc", "akiec"].filter((k) => typeof r[k] === "number"); const hrMean = hr.length ? hr.reduce((s, k) => s + r[k], 0) / hr.length : null; return <tr key={id}><th>{id}{id === data.track_id ? " · active" : ""}</th><td>{formatPercent(hrMean)}</td><td>{formatPercent(r.mel)}</td><td>{formatPercent(r.bcc)}</td><td>{formatNumber(item.macro_f1)}</td><td>{formatNumber(item.ece_after_temperature_scaling)}</td><td>{typeof item.sample_count === "number" ? item.sample_count.toLocaleString() : "Unavailable"}</td></tr>; })}</tbody></table></div></div>}
       {analytics && (
         <div className="ws-panel">
           <div className="ws-saliency-header">

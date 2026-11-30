@@ -60,6 +60,7 @@ quality_gate:
   # scores below the advisory threshold pass with a focus warning in the dashboard.
   blur_threshold: 20.0
   blur_warning_threshold: 35.0
+  ood_similarity_threshold: 0.45
 
 evaluation:
   high_risk_classes: ["mel", "bcc", "akiec"]

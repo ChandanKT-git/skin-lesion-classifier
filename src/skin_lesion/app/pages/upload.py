@@ -816,6 +816,20 @@ def render(
         if query_embedding is None:
             query_embedding = extract_dinov2_query_embedding(sanitized, active_service=service)
             cached["embedding"] = query_embedding
+
+        from skin_lesion.inference.ood_gate import check_dermoscopy_domain
+
+        ood_check = check_dermoscopy_domain(query_embedding, get_visual_rag_index())
+        if ood_check is not None and not ood_check.is_in_domain:
+            st.session_state.pop("derma_prediction", None)
+            st.markdown(
+                f'<div class="risk-box"><strong>Out-of-Distribution Input Rejected</strong><br>'
+                f'{html.escape(ood_check.reason or "Image does not match dermoscopic skin lesions.")}</div>',
+                unsafe_allow_html=True,
+            )
+            st.info("Upload a close-up dermoscopic skin lesion image (JPEG/PNG) to run triage.")
+            return
+
         saliency_report = cached.get("saliency")
         if saliency_report is None and "saliency" not in cached:
             saliency_report = compute_case_saliency_report(sanitized, result, active_service=service)
