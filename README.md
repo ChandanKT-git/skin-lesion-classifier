@@ -1,92 +1,208 @@
-# Skin Lesion Classifier
+# DermaAI — Skin Lesion Classifier
 
-Research prototype for 7-class HAM10000 dermoscopy classification using pretrained DINOv2 (`dinov2_vits14`) plus a linear head. **Not a diagnostic device.**
+Calibrated 7-class dermoscopy triage and model-audit workstation built on **DINOv2 (`dinov2_vits14`)**, **DINOv2-LoRA**, **ConvNeXt-Tiny**, and a **ViT + CNN Late-Fusion Ensemble**, trained with zero-leakage `lesion_id`-grouped 5-fold cross-validation on **HAM10000** (10,015 dermoscopic images).
 
-The repository includes the DINOv2 training and inference pipeline, calibrated triage policy, pooled cross-validation evaluation artifacts, model card, consent-based SQLite case history, and a Streamlit research dashboard. It is **not a certified diagnostic device**.
+**Live Demo:** https://dermaai.139.84.144.176.sslip.io/
 
-## Launch the dashboard
+> **Intended Use:** Research prototype for dermoscopy triage decision support and model interpretability. **Not a certified diagnostic device.**
 
-From the repository root, install the dependencies from `requirements.txt` and run:
+---
 
-```powershell
-python scripts/run_app.py
+## Interface Overview
+
+| Landing & Research Portal | Doctor Triage Workspace |
+| :---: | :---: |
+| ![Landing Page](docs/screenshots/01_landing.png) | ![Doctor Workspace](docs/screenshots/03_doctor_workspace.png) |
+| *Entry portal with HAM10000 scope, model card link, and quick-start handoff* | *Clinical triage summary, calibrated probabilities, and high-risk escalation* |
+
+| Doctor Grad-CAM Explainability | ML Reviewer Inference Lab |
+| :---: | :---: |
+| ![Doctor Explainability](docs/screenshots/04_doctor_explainability.png) | ![ML Reviewer Lab](docs/screenshots/05_reviewer_lab.png) |
+| *Consensus Grad-CAM overlay with hotspot area and differential focus* | *ViT/CNN branch decomposition, spatial cosine overlap, and QualityGate floors* |
+
+| Metrics & Audit | Model Card |
+| :---: | :---: |
+| ![Metrics and Audit](docs/screenshots/07_metrics_recall.png) | ![Model Card](docs/screenshots/06_model_card.png) |
+| *Pooled 5-fold OOF recall, macro-F1, ECE, and confusion matrix* | *Architecture specification, calibration protocol, and intended-use boundaries* |
+
+---
+
+## Architecture
+
+DermaAI decouples its Python ML/persistence core from two supported web frontends: a **Next.js 16** production web application backed by a **FastAPI** adapter, and a standalone **Streamlit** workstation.
+
+```mermaid
+flowchart TD
+    Browser["Browser (HTTPS / HTTP)"] --> Proxy["Caddy / Next.js API Proxy"]
+    Proxy --> Web["Next.js 16 Web App\nfrontend/"]
+    Proxy --> API["FastAPI Adapter\nsrc/skin_lesion/api/main.py"]
+
+    subgraph Gates ["Pre-Inference Safety Gates"]
+        direction LR
+        QG["QualityGate\nBlur, Size, EXIF Strip"] --> OOD["OOD Domain Gate\nDINOv2-LoRA Cosine ≥ 0.45"]
+    end
+
+    API --> QG
+    API --> DB[("SQLite v2 WAL\nEXIF-Free Image Store")]
+
+    OOD --> Inf["PredictionService /\nEnsemblePredictionService"]
+
+    subgraph Outputs ["Calibration & Explainability"]
+        direction LR
+        Cal["Temperature Scaling\nDecisionPolicy"]
+        CAM["Multi-Backbone Grad-CAM\nLate Fusion"]
+        RAG["Visual RAG\n384-d DINOv2 Index"]
+    end
+
+    Inf --> Cal
+    Inf --> CAM
+    Inf --> RAG
 ```
 
-The dashboard loads the deployment bundle from `artifacts/baseline/bundles/`, reads evaluation artifacts from `artifacts/baseline/reports/`, and uses `configs/config.yaml` for quality-gate, authentication, and persistence settings. If the bundle or optional reports are missing, the affected workflows show an explanatory state.
+---
 
-## Next.js application
+## Model Tracks & 5-Fold OOF Benchmarks
 
-The Next.js App Router frontend in `frontend/` provides the public site, authentication entry, and native workspace. The Python FastAPI adapter reuses the existing authentication, inference, and SQLite persistence services. Keep both processes running in separate terminals (Node.js 20.9 or newer):
+All metrics are evaluated on the full pooled out-of-fold (OOF) HAM10000 dataset ($N = 10{,}015$) with strict `lesion_id` grouping across folds (see [`docs/model_comparison.md`](docs/model_comparison.md)):
 
-```powershell
-python scripts/run_api.py
+| Model Track | Architecture | Top-1 Acc | Top-2 Acc | Balanced Acc | Macro-F1 | Macro ROC-AUC | Mel–Nevus Confusion |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **ViT + CNN Ensemble** *(default)* | 0.50 DINOv2-LoRA + 0.50 ConvNeXt-Tiny | **73.30%** | **88.88%** | **72.38%** | **0.6145** | **0.9430** | 13.69% |
+| **DINOv2-LoRA** | `dinov2_vits14` + LoRA ($r=8, \alpha=16$) | 70.02% | 88.36% | 69.50% | 0.5786 | 0.9367 | 15.07% |
+| **ConvNeXt-Tiny** | `convnext_tiny` (Stage 3 + Head) | 69.28% | 85.78% | 65.13% | 0.5258 | 0.9231 | **12.89%** |
+| **DINOv2 Baseline** | Frozen `dinov2_vits14` + Linear Head | 65.52% | 84.50% | 64.65% | 0.5063 | 0.9162 | 17.88% |
+
+---
+
+## Core Capabilities
+
+- **Pre-Inference Quality Gate (`src/skin_lesion/inference/quality_gate.py`):** Validates JPEG/PNG magic bytes, minimum resolution ($\ge 224 \times 224$), EXIF metadata stripping, and Laplacian variance sharpness (rejects $< 20.0$, warns $< 35.0$).
+- **OOD Dermoscopy Domain Gate (`src/skin_lesion/inference/ood_gate.py`):** Rejects non-dermoscopic inputs (general photography, objects, animals) prior to classification by measuring top-1 cosine similarity against the 384-d DINOv2-LoRA HAM10000 manifold (`threshold = 0.45`), returning persona-specific guidance in the UI.
+- **Calibrated Triage & Independent Risk Escalation (`src/skin_lesion/inference/decision_policy.py`):** Applies post-hoc temperature scaling ($T$) and independent sensitivity thresholds for high-risk classes (`mel`, `bcc`, `akiec`) regardless of top-1 rank, alongside a global inconclusive floor.
+- **Multi-Backbone Grad-CAM & Ensemble Saliency (`src/skin_lesion/inference/saliency.py`):**
+  - **DINOv2 (`lora` / `baseline`):** $16 \times 16$ last-block patch Grad-CAM blended with LayerNormed patch-token linear-head projection.
+  - **ConvNeXt-Tiny:** $7 \times 7$ Stage-3 spatial Grad-CAM.
+  - **Ensemble:** Bicubic-upsampled $224 \times 224$ late-fusion consensus heatmap with branch cosine overlap, hotspot IoU, and contrastive switching between the primary predicted class and competing high-risk or rank-#2 classes.
+- **Lesion-Deduplicated Visual RAG (`src/skin_lesion/inference/visual_rag.py`):** Sub-millisecond cosine similarity search over L2-normalized 384-d DINOv2-LoRA embeddings (`artifacts/rag/ham10000_rag_index.npz`), strictly deduplicated by `lesion_id` with counterfactual boundary neighbors.
+- **Dual-Persona RBAC & Consent-Scoped Persistence (`src/skin_lesion/persistence/`):**
+  - Salted PBKDF2-HMAC-SHA256 authentication, revocable HttpOnly browser session cookies (`user_sessions`), and 1-click demo personas (`demo_doctor`, `demo_reviewer`).
+  - **Doctor (`doctor`):** `Upload & Triage`, `My Case History` (strictly scoped to own saved cases with append-only clinical notes and 90-day retention), `Model Evidence` summary, and `Model Card`.
+  - **ML Reviewer (`ml_reviewer`):** `Inference Lab` (Grad-CAM branch decomposition, `DecisionPolicy.explain()` trace, ViT/CNN divergence telemetry, 4-track live comparison, and *"View as Doctor"* preview), `Review Queue` (cross-case filtering, failure-mode tagging, and CSV export), `Metrics & Audit`, and `Model Card`.
+
+Full role matrix and database schema: [`docs/auth_and_roles.md`](docs/auth_and_roles.md) and [`docs/schema.sql`](docs/schema.sql).
+
+---
+
+## Local Development
+
+### 1. Python Environment & Demo Data
+```bash
+python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install --no-deps -e .
+.venv/bin/python scripts/seed_demo_data.py
 ```
 
-```powershell
+### 2. Run the Next.js + FastAPI Stack (Recommended)
+Start the FastAPI backend on `127.0.0.1:8000`:
+```bash
+.venv/bin/python scripts/run_api.py
+```
+
+In a second terminal, start the Next.js 16 frontend on `http://localhost:3000`:
+```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. See `docs/NEXTJS_MIGRATION.md` for API configuration, feature mapping, deployment constraints, and verification commands. Streamlit remains available with `python scripts/run_app.py`.
-
-## Dual Personas & Authentication
-
-On launch, the dashboard presents an authentication gate supporting:
-- **1-Click Demo Personas:** **Enter as Demo Doctor** (`demo_doctor`) and **Enter as Demo ML Reviewer** (`demo_reviewer`) for instant evaluation.
-- **Standard Accounts:** Username/password sign-in and self-registration backed by salted PBKDF2-HMAC-SHA256 password hashes (`users` table) and revocable 7-day browser session cookies (`user_sessions` table).
-- **Role-Scoped Workflows:**
-  - **Doctor (`doctor`):** `Upload & Triage` (clinical summary, independent high-risk alerts, plain-language takeaway, optional clinical note on save), `My Case History` (scoped strictly to the signed-in doctor's saved cases), `Model Evidence` (high-risk sensitivity summary), and `Model Card`.
-  - **ML Reviewer (`ml_reviewer`):** `Inference Lab` (Laplacian blur telemetry, `DecisionPolicy.explain()` threshold trace, full 7-class probability distribution, and a *"View as Doctor"* preview toggle), `Review Queue` (cross-case filterable audit queue, append-only ground-truth/failure-mode adjudication, and CSV export), `Metrics & Audit` (full OOF confusion matrix, ROC/PR curves, calibration, review analytics, and access log), and `Model Card`.
-
-Full architecture, permission matrix, and migration details: `docs/auth_and_roles.md`.
-
-## Where to put HAM10000
-
-Load the dataset **locally** into:
-
+### 3. Run the Standalone Streamlit Dashboard (Alternative)
+```bash
+.venv/bin/python scripts/run_app.py
 ```
+
+---
+
+## HAM10000 Dataset Setup (Offline Training & Index Building)
+
+Inference uses pre-trained bundles in `artifacts/*/bundles/` and does not require the full dataset at runtime. For offline 5-fold training (`scripts/train.py`), evaluation (`scripts/evaluate.py`), or rebuilding the Visual RAG index (`scripts/build_rag_index.py`), place HAM10000 in:
+
+```text
 data/HAM10000/
-  HAM10000_metadata.csv
-  images_part1/     ← unzip image part 1 here (~5,000 JPEGs)
-  images_part2/     ← unzip image part 2 here (~5,015 JPEGs)
+├── HAM10000_metadata.csv
+├── images_part1/
+└── images_part2/
 ```
 
-`HAM10000Loader` (`src/skin_lesion/data/loader.py`) reads those paths from `configs/config.yaml`:
+Download from [Harvard Dataverse](https://doi.org/10.7910/DVN/DBW86T) or [Kaggle HAM10000](https://www.kaggle.com/datasets/kmader/skin-cancer-mnist-ham10000) (10,015 images total), or run `python scripts/download_ham10000.py`. Keep filenames as `{image_id}.jpg`.
 
-- `data.metadata_path`: `data/HAM10000/HAM10000_metadata.csv`
-- `data.image_dirs`: `data/HAM10000/images_part1` and `data/HAM10000/images_part2`
+---
 
-Download from [Harvard Dataverse](https://doi.org/10.7910/DVN/DBW86T) or [Kaggle HAM10000](https://www.kaggle.com/datasets/kmader/skin-cancer-mnist-ham10000). You should end with **10,015** images. Keep files named `{image_id}.jpg`; do **not** reorganize into class folders — grouping uses `lesion_id` in the CSV.
+## Repository Structure
 
-Step-by-step unpack notes: `data/HAM10000/README.md`.
-
-## Directory map (SDD layers)
-
+```text
+skin-lesion-classifier/
+├── artifacts/
+│   ├── baseline/                    # Frozen DINOv2 bundles, reports, and model cards
+│   ├── convnext/                    # ConvNeXt-Tiny bundles and OOF reports
+│   ├── ensemble/                    # ViT + CNN late-fusion OOF evaluation reports
+│   ├── lora/                        # DINOv2-LoRA bundles, reports, and model cards
+│   └── rag/                         # ham10000_rag_index.npz (384-d cosine index)
+├── configs/                         # Training, ensemble, and inference YAML configs
+├── deploy/
+│   ├── Caddyfile                    # HTTPS reverse proxy configuration
+│   ├── systemd/                     # dermaai-api.service and dermaai-web.service
+│   └── vultr_setup.sh               # Automated server bootstrap script
+├── docs/
+│   ├── auth_and_roles.md            # RBAC role matrix and session security model
+│   ├── model_comparison.md          # Pooled 5-fold OOF benchmark comparisons
+│   ├── schema.sql                   # SQLite v2 WAL database DDL
+│   └── screenshots/                 # Workspace and evaluation UI captures
+├── frontend/
+│   ├── public/                      # Static assets and bundled Montserrat font
+│   └── src/
+│       ├── app/                     # Next.js 16 App Router pages and globals.css
+│       └── components/              # Workspace, Grad-CAM, Visual RAG, and error UI
+├── scripts/
+│   ├── build_rag_index.py           # DINOv2-LoRA Visual RAG index builder
+│   ├── download_ham10000.py         # Dataset download helper
+│   ├── ensemble.py                  # ViT + CNN late-fusion OOF evaluation
+│   ├── evaluate.py                  # OOF metrics and lesion-cluster bootstrap CIs
+│   ├── export_deployment_assets.py  # Packages ConvNeXt bundle + RAG JPEGs for deploy
+│   ├── generate_model_card.py       # Automated model card generator
+│   ├── run_api.py                   # FastAPI + Uvicorn launcher
+│   ├── run_app.py                   # Streamlit dashboard launcher
+│   ├── seed_demo_data.py            # Idempotent demo case and review seeder
+│   └── train.py                     # 5-fold lesion-grouped CV training pipeline
+├── src/skin_lesion/
+│   ├── api/                         # FastAPI REST adapter
+│   ├── app/                         # Streamlit pages, auth, and service registry
+│   ├── config/                      # YAML config validation and SHA-256 hashing
+│   ├── data/                        # HAM10000 loader and lesion-grouped splits
+│   ├── evaluation/                  # OOF evaluator and model card generator
+│   ├── inference/                   # QualityGate, OOD gate, DecisionPolicy, Grad-CAM, RAG
+│   ├── model/                       # DINOv2 (frozen/LoRA), ConvNeXt-Tiny, preprocessor
+│   ├── persistence/                 # SQLite v2 WAL DAL, migrations, auth, case history
+│   ├── training/                    # 5-fold trainer and temperature calibration
+│   └── visualization/               # Saliency and calibration plotting utilities
+└── tests/                           # Pytest unit, migration, API, OOD, and AppTest suites
 ```
-configs/config.yaml              training / inference config
-data/HAM10000/                   RAW training dataset (you download this)
-data/sanitized_images/           opt-in dashboard history PNGs (not HAM10000)
-data/skin_classifier.db          created at runtime (SQLite)
-docs/schema.sql                  persistence DDL
-src/skin_lesion/
-  data/                          HAM10000Loader, GroupedSplitGenerator
-  model/                         DINOv2 backbone + preprocessor
-  training/                      trainer, checkpoint, temperature, thresholds
-  evaluation/                    OOF metrics, model card
-  inference/                     quality gate, decision policy, PredictionService
-  persistence/                   SQLite DAL, history, private image store
-  app/                           Streamlit (Upload, Metrics, Model Card, History)
-scripts/train.py                 offline CV training entry point
-scripts/evaluate.py
-scripts/generate_model_card.py
-scripts/run_app.py
-artifacts/                       checkpoints, bundles, reports, model cards
-tests/                           SDD unit / integrity tests
+
+---
+
+## Verification
+
+```bash
+# Python unit, persistence, OOD gate, API, saliency, and Streamlit AppTest suites
+.venv/bin/pytest
+
+# Next.js TypeScript & ESLint verification
+cd frontend && npm run lint && npx tsc --noEmit
 ```
 
-HAM10000 is used only by the **offline training pipeline** (`scripts/train.py`). The Streamlit app loads a **trained model bundle** from `artifacts/baseline/bundles/` (or other model bundles under `artifacts/`) and does not read the HAM10000 folders at inference time.
+---
 
-## License note
+## License
 
-HAM10000 is **CC BY-NC**. This project is a research prototype; commercial use needs a separate data license.
+HAM10000 is licensed under **CC BY-NC**. This repository is a research prototype; any commercial or clinical deployment requires separate data licensing and regulatory clearance.

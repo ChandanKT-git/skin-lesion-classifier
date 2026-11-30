@@ -8,17 +8,17 @@
 
 ```mermaid
 flowchart TD
-    img["Input Dermoscopic Image (224x224)"] --> B1["Branch 1: DINOv2-S/14 + LoRA<br/>(Global Attention, 22.1M params)<br/>attn.qkv adapted (r=8, &alpha;=16)"]
-    img --> B2["Branch 2: ConvNeXt-Tiny<br/>(Local Hierarchical Convolutions, 27.9M params)<br/>Stage 3 Fine-Tuned (768-d)"]
+    img["Input Dermoscopic Image (224x224)"] --> B1["Branch 1: DINOv2-S/14 + LoRA\nGlobal Attention, 22.1M params\nattn.qkv adapted (r=8, α=16)"]
+    img --> B2["Branch 2: ConvNeXt-Tiny\nLocal Hierarchical Convolutions, 27.9M params\nStage 3 Fine-Tuned (768-d)"]
 
     B1 --> P1["Fold Ensembles / Softmax Probs P_ViT"]
     B2 --> P2["Fold Ensembles / Softmax Probs P_CNN"]
 
-    P1 --> FUSE["Late Fusion Layer<br/>P_ens = w_ViT * P_ViT + w_CNN * P_CNN<br/>(Tuned w_ViT=0.50..0.75)"]
+    P1 --> FUSE["Late Fusion Layer\nP_ens = w_ViT * P_ViT + w_CNN * P_CNN\nTuned w_ViT = 0.50..0.75"]
     P2 --> FUSE
 
-    FUSE --> OUT1["7-Class Diagnostic Prediction<br/>(Top-1 Acc: 73.30%, Top-2 Acc: 88.88%)"]
-    FUSE --> OUT2["Clinical Risk Triage Engine<br/>(High-Risk Sensitivity: up to 70.98% @ 90% Spec)"]
+    FUSE --> OUT1["7-Class Diagnostic Prediction\nTop-1 Acc: 73.30%, Top-2 Acc: 88.88%"]
+    FUSE --> OUT2["Clinical Risk Triage Engine\nHigh-Risk Sensitivity: up to 70.98% @ 90% Spec"]
 ```
 
 ### Model Complexity & Footprint

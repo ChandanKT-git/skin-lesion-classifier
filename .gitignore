@@ -38,7 +38,6 @@ data/skin_classifier_backup.db
 # Local tooling / presentation artifacts
 graphify-out/
 presentation.html
-docs/screenshots/
 
 # Next.js frontend
 frontend/node_modules/
