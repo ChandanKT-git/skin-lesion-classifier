@@ -794,7 +794,12 @@ body:has(.workspace-app) { background: #fbf7f3; }
 .ws-case-image { width: min(100%, 520px); height: auto; max-height: 360px; margin-top: 14px; object-fit: contain; border-radius: 8px; background: #eee9e4; }
 .ws-case-detail-grid, .ws-two-panels { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 .ws-note-entry, .ws-audit-event { padding: 8px; border-left: 2px solid #c59a77; background: #fff; overflow-wrap: anywhere; }
-.ws-action-form { margin-top: 10px; gap: 8px; }
+.ws-action-form { margin-top: 12px; display: grid; gap: 8px; }
+.ws-case-notes-card .ws-action-form { padding-top: 12px; border-top: 1px solid #eee7e0; }
+.ws-case-notes-card .ws-action-form label { color: #36414d; font-size: 11.5px; font-weight: 560; }
+.ws-case-notes-card .ws-action-form textarea { width: 100%; min-height: 76px; padding: 9px 11px; border: 1px solid #ddd4cb; border-radius: 8px; background: #fff; color: #1b2633; font: inherit; font-size: 12px; line-height: 1.5; resize: vertical; }
+.ws-case-notes-card .ws-action-form textarea:focus { outline: none; border-color: #9e7356; box-shadow: 0 0 0 3px rgba(158, 115, 86, .12); }
+.ws-case-notes-card .ws-action-form button { justify-self: start; }
 .ws-consent { margin: 9px 0; display: flex; align-items: flex-start; gap: 7px; color: #666d74; font-size: 10px; }
 .ws-case-detail { padding: 20px; background: linear-gradient(145deg, #fffdfa, #fbf7f3); }
 .ws-case-detail-header { margin-bottom: 15px; padding-bottom: 13px; display: flex; justify-content: space-between; align-items: center; gap: 18px; border-bottom: 1px solid #ece4dd; }
