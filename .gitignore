@@ -35,9 +35,15 @@ plan.md
 dist_assets/
 data/skin_classifier_backup.db
 
+# Local tooling / presentation artifacts
+graphify-out/
+presentation.html
+docs/screenshots/
+
 # Next.js frontend
 frontend/node_modules/
 frontend/.next/
 frontend/out/
 frontend/next-env.d.ts
 frontend/visual-checks/
+*.tsbuildinfo
