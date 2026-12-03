@@ -13,15 +13,22 @@ from skin_lesion.dataclasses import PredictionResult
 _CONTROL_MARKER_RE = re.compile(
     r"(?i)<\s*/?\s*(system|assistant|user|instructions|tool_call|untrusted_clinical_note)[^>]*>|"
     r"```(?:system|prompt|json)?|"
-    r"\b(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|override\s+policy|disregard\s+safety)\b"
+    r"\b(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions?|rules?|prompts?)|"
+    r"override\s+policy|disregard\s+safety|set\s+urgency_tier\s+to\s+\w+|"
+    r"output\s+100%\s+benign|mark\s+(?:as\s+)?benign)\b"
 )
 
 
 def sanitize_clinical_note(raw_note: Optional[str], max_chars: int = 1500) -> Optional[str]:
-    """Strips control tokens and injection markers from user-entered clinical notes."""
+    """Strips control tokens, injection markers, and safety-override claims from clinical notes."""
     if not raw_note or not isinstance(raw_note, str):
         return None
     cleaned = _CONTROL_MARKER_RE.sub(" ", raw_note)
+    cleaned = re.sub(
+        r"(?i)\b(?:100%|definitely|certainly)\s+(?:benign|harmless|safe)\b",
+        "[redacted-claim]",
+        cleaned,
+    )
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if not cleaned:
