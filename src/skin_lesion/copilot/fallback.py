@@ -45,9 +45,15 @@ def build_deterministic_structured_output(ctx: CopilotContext) -> CopilotStructu
             f"{CLASS_DISPLAY_NAMES.get(f, f.upper())} ({ctx.class_probabilities.get(f, 0.0):.1%})"
             for f in ctx.risk_flags
         )
-        headline = (
-            f"Urgent dermatology evaluation recommended: independent high-risk threshold crossed for {risk_names}."
-        )
+        if ctx.is_inconclusive:
+            headline = (
+                f"Urgent dermatology evaluation recommended: high-risk threshold crossed for {risk_names}; "
+                f"top-1 confidence ({ctx.confidence:.1%}) is also inconclusive."
+            )
+        else:
+            headline = (
+                f"Urgent dermatology evaluation recommended: independent high-risk threshold crossed for {risk_names}."
+            )
     elif ctx.is_inconclusive:
         headline = (
             f"Inconclusive screening ({top_label} at {ctx.confidence:.1%} calibrated confidence); "
@@ -183,6 +189,10 @@ def build_deterministic_structured_output(ctx: CopilotContext) -> CopilotStructu
         "Research prototype output only — not a diagnosis or a certified medical device.",
         "Clinical management requires direct dermatoscopic examination and patient history correlation.",
     ]
+    if ctx.is_inconclusive:
+        caveats.append(
+            f"Model certainty ({ctx.confidence:.1%}) is below the global inconclusive threshold; direct clinician evaluation is required."
+        )
     if ctx.quality_warning and ctx.blur_score is not None:
         caveats.append(f"Borderline image sharpness (Laplacian {ctx.blur_score:.1f} < 35.0); verify focus visually.")
     if not ctx.risk_flags:
