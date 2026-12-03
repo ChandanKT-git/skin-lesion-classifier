@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { CustomSelect } from "@/components/custom-select";
+import { CopilotMeta, CopilotPanel } from "@/components/copilot-panel";
 import { WorkspaceHeader } from "@/components/workspace-header";
 
 type Role = "doctor" | "ml_reviewer";
@@ -31,6 +32,7 @@ type WorkspaceData = {
   user: { user_id: string; username: string; role: Role; display_name: string | null; is_demo: boolean };
   tracks: { id: string; label: string; architecture: string; available: boolean }[];
   default_track_id: string;
+  copilot?: CopilotMeta;
 };
 type JsonObject = Record<string, unknown>;
 type CaseRecord = {
@@ -99,6 +101,7 @@ type Analysis = {
   model_track: string;
   ensemble_breakdown: JsonObject | null;
   saved_case: CaseRecord | null;
+  copilot_meta?: CopilotMeta | null;
 };
 type ImageQualityCheck = {
   status: "checking" | "passed" | "warning" | "rejected" | "error";
@@ -670,6 +673,15 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
             </div>
             {analysis && (
               <div className="ws-analysis-workbench">
+                <CopilotPanel
+                  analysisId={analysis.analysis_id}
+                  predictionId={analysis.saved_case?.prediction_id ?? null}
+                  role={user.role}
+                  previewAsDoctor={viewAsDoctor}
+                  copilotMeta={analysis.copilot_meta ?? initialData.copilot ?? null}
+                  clinicalNote={clinicalNote}
+                  onInsertClinicalDraft={user.role === "doctor" ? (draft) => setClinicalNote((prev) => (prev.trim() ? `${prev.trim()}\n\n${draft}` : draft)) : undefined}
+                />
                 <SaliencyPanel saliency={analysis.saliency} role={user.role} previewAsDoctor={viewAsDoctor} />
                 <VisualRagSection visualRag={analysis.visual_rag} role={user.role} previewAsDoctor={viewAsDoctor} />
                 {user.role === "ml_reviewer" && !viewAsDoctor && (analysis.decision_trace || analysis.ensemble_breakdown) && (
@@ -1732,6 +1744,12 @@ function CaseDetailView({ details, user, onNote, clinicalText, setClinicalText, 
       <aside className="ws-case-status-cards"><div><span>Calibrated confidence</span><strong>{formatPercent(record.confidence)}</strong></div><div className={record.risk_flags.length ? "risk" : "safe"}><span>Risk flag</span><strong>{record.risk_flags.length ? record.risk_flags.map((flag) => flag.toUpperCase()).join(", ") : "None"}</strong></div><div className={record.inconclusive ? "risk" : "safe"}><span>Inconclusive status</span><strong>{record.inconclusive ? "Inconclusive" : "Not inconclusive"}</strong></div></aside>
     </div>
     <SaliencyPanel saliency={caseSaliency} role={user.role} previewAsDoctor={false} />
+    <CopilotPanel
+      predictionId={record.prediction_id}
+      role={user.role}
+      previewAsDoctor={false}
+      onInsertClinicalDraft={user.role === "doctor" ? (draft) => setClinicalText(clinicalText.trim() ? `${clinicalText.trim()}\n\n${draft}` : draft) : undefined}
+    />
     <div className="ws-case-lower-grid">
       <section className="ws-case-card ws-case-notes-card">
         <div className="ws-case-section-header">
