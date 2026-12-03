@@ -225,3 +225,32 @@ class ConfigManager:
                 cname = auth_cfg["cookie_name"]
                 if not isinstance(cname, str) or not cname.strip():
                     raise ConfigError("Field 'auth.cookie_name' must be a non-empty string")
+
+        # 11. Optional Section: copilot
+        if "copilot" in cfg:
+            cop_cfg = cfg["copilot"]
+            if not isinstance(cop_cfg, dict):
+                raise ConfigError("Configuration section 'copilot' must be a dictionary")
+            for bool_key in ("enabled", "auto_trigger", "stream_enabled", "include_image_crop"):
+                if bool_key in cop_cfg and not isinstance(cop_cfg[bool_key], bool):
+                    raise ConfigError(f"Field 'copilot.{bool_key}' must be a boolean")
+            if "provider" in cop_cfg:
+                valid_providers = ("auto", "gemini", "groq", "openrouter", "openai", "fallback")
+                if cop_cfg["provider"] not in valid_providers:
+                    raise ConfigError(
+                        f"Field 'copilot.provider' must be one of {list(valid_providers)}"
+                    )
+            if "model" in cop_cfg and not isinstance(cop_cfg["model"], str):
+                raise ConfigError("Field 'copilot.model' must be a string")
+            if "timeout_seconds" in cop_cfg:
+                ts = cop_cfg["timeout_seconds"]
+                if isinstance(ts, bool) or not isinstance(ts, (int, float)) or float(ts) <= 0:
+                    raise ConfigError("Field 'copilot.timeout_seconds' must be a positive number")
+            if "max_retries" in cop_cfg:
+                mr = cop_cfg["max_retries"]
+                if isinstance(mr, bool) or not isinstance(mr, int) or mr < 0 or mr > 3:
+                    raise ConfigError("Field 'copilot.max_retries' must be an integer between 0 and 3")
+            if "js_conflict_threshold" in cop_cfg:
+                js_t = cop_cfg["js_conflict_threshold"]
+                if isinstance(js_t, bool) or not isinstance(js_t, (int, float)) or float(js_t) < 0:
+                    raise ConfigError("Field 'copilot.js_conflict_threshold' must be a non-negative number")
