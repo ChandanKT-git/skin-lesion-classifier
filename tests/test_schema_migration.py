@@ -93,6 +93,7 @@ def test_migrated_v1_and_fresh_v2_schemas_are_equivalent(tmp_path):
         "audit_events",
         "case_reviews",
         "auth_events",
+        "copilot_reports",
     ]
     for tbl in expected_tables:
         assert _column_map(mgr_mig.get_connection(), tbl) == _column_map(mgr_fresh.get_connection(), tbl)
@@ -148,4 +149,36 @@ def test_migration_rolls_back_and_restores_foreign_keys_on_error(tmp_path, monke
     assert conn.execute("PRAGMA user_version;").fetchone()[0] == 0
     # Legacy row still intact after rollback
     assert conn.execute("SELECT COUNT(*) FROM predictions").fetchone()[0] == 1
+    mgr.close()
+
+
+def test_v2_database_migrates_to_v3_preserving_cases(tmp_path):
+    db_path = tmp_path / "v2_upgrade.db"
+    _create_v1_db(db_path, with_legacy_rows=False)
+    mgr = SQLiteConnectionManager(db_path)
+    mgr.initialize_schema()
+    conn = mgr.get_connection()
+
+    with mgr.transaction():
+        conn.execute(
+            "INSERT INTO model_versions VALUES ('1.0.0', 'dinov2_vits14', 'h', 'b.pth', 1.0, '2026-01-01 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO users (user_id, username, password_hash, role, is_demo, created_at) "
+            "VALUES ('u1', 'doc1', '!', 'doctor', 0, '2026-01-01 00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO predictions (prediction_id, model_version, created_at, predicted_class, confidence, "
+            "inconclusive, risk_flags_json, quality_gate_passed, user_id) "
+            "VALUES ('p_v2', '1.0.0', '2026-01-03 00:00:00', 'nv', 0.90, 0, '[]', 1, 'u1')"
+        )
+        conn.execute("DROP TABLE copilot_reports")
+        conn.execute("PRAGMA user_version = 2")
+
+    assert migrate_if_needed(conn) is True
+    assert conn.execute("PRAGMA user_version;").fetchone()[0] == SCHEMA_VERSION
+    assert conn.execute("SELECT COUNT(*) FROM predictions WHERE prediction_id = 'p_v2'").fetchone()[0] == 1
+    assert "copilot_reports" in {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
     mgr.close()

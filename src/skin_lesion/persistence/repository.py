@@ -663,6 +663,67 @@ class PredictionRepository:
         ).fetchall()
         return [r["image_storage_key"] for r in rows]
 
+    # ------------------------------------------------------------------ copilot reports
+    def save_copilot_report(self, prediction_id: str, report_dict: Mapping[str, Any]) -> None:
+        """Persists a verified CopilotReport tied to a consent-saved prediction."""
+        telemetry = report_dict.get("telemetry") or {}
+        verification = report_dict.get("policy_verification") or {}
+        created_at = report_dict.get("created_at") or datetime.now(timezone.utc)
+        if isinstance(created_at, datetime):
+            created_at_str = to_sql_datetime(created_at)
+        else:
+            created_at_str = str(created_at)
+        try:
+            with self.db.transaction() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO copilot_reports "
+                    "(report_id, prediction_id, persona, generation_mode, provider, model_name, "
+                    "prompt_version, verifier_passed, report_json, latency_ms, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        str(report_dict["report_id"]),
+                        prediction_id,
+                        str(report_dict["persona"]),
+                        str(telemetry.get("generation_mode", "deterministic_fallback")),
+                        str(telemetry.get("provider", "fallback")),
+                        str(telemetry.get("model_name", "deterministic-policy-v1")),
+                        str(telemetry.get("prompt_version", "copilot-v1.0")),
+                        1 if verification.get("passed", True) else 0,
+                        json.dumps(dict(report_dict)),
+                        float(telemetry["latency_ms"]) if telemetry.get("latency_ms") is not None else None,
+                        created_at_str,
+                    ),
+                )
+        except sqlite3.Error as exc:
+            raise PersistenceError(f"Failed to save copilot report for {prediction_id}: {exc}") from exc
+
+    def get_latest_copilot_report(
+        self, prediction_id: str, persona: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Returns the most recent saved CopilotReport JSON dict for ``prediction_id``."""
+        conn = self.db.get_connection()
+        if persona is not None:
+            row = conn.execute(
+                "SELECT report_json FROM copilot_reports "
+                "WHERE prediction_id = ? AND persona = ? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (prediction_id, persona),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT report_json FROM copilot_reports "
+                "WHERE prediction_id = ? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (prediction_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            parsed = json.loads(row["report_json"])
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            return None
+
     # ------------------------------------------------------------------ deletion
     def delete_prediction(self, prediction_id: str) -> bool:
         """Deletes a prediction; probabilities, reviews, and audit events go with it via ON DELETE CASCADE."""
