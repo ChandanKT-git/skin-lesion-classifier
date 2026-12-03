@@ -82,3 +82,14 @@ auth:
   lockout_window_seconds: 300
   cookie_name: "derma_session"
   cookie_ttl_days: 7
+
+copilot:
+  enabled: true
+  auto_trigger: true
+  provider: "auto"  # "auto" | "gemini" | "groq" | "openrouter" | "openai" | "fallback"
+  model: ""  # Optional model override; defaults per provider
+  timeout_seconds: 20.0
+  max_retries: 1
+  stream_enabled: true
+  include_image_crop: true
+  js_conflict_threshold: 0.12
