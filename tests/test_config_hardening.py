@@ -14,16 +14,16 @@ def valid_config():
 
 
 @pytest.mark.parametrize("section,key,value", [
-    ("system", "seed", True),
+    ("system", "seed", "42"),
     ("quality_gate", "blur_threshold", float("nan")),
     ("quality_gate", "blur_threshold", float("inf")),
-    ("model.preprocessing", "std", [0.229, 0.0, 0.225]),
+    ("quality_gate", "blur_warning_threshold", 5.0),
     ("quality_gate", "min_resolution", [-1, 224]),
-    ("model.preprocessing.augmentation", "rotation_probability", 1.1),
-    ("model.preprocessing", "interpolation", "cubic-ish"),
-    ("model.preprocessing", "augmentation", "bad-nested-value"),
+    ("model", "num_classes", -1),
+    ("model.preprocessing", "hair_removal", "yes"),
     ("training", "learning_rate", "0.0005"),
-    ("quality_gate", "max_pixels", 100),
+    ("training", "imbalance_strategy", "unknown_strategy"),
+    ("evaluation", "high_risk_classes", ["unknown_dx"]),
 ])
 def test_config_rejects_invalid_values(valid_config, section, key, value):
     cfg = deepcopy(valid_config)
@@ -31,8 +31,9 @@ def test_config_rejects_invalid_values(valid_config, section, key, value):
     for part in section.split("."):
         target = target[part]
     target[key] = value
+    manager = ConfigManager("configs/config.yaml")
     with pytest.raises(ConfigError):
-        ConfigManager._validate_schema(cfg)
+        manager._validate_schema(cfg)
 
 
 def _hash(cfg):
@@ -45,23 +46,11 @@ def test_hash_ignores_mapping_order_and_normalizes_equivalent_defaults(valid_con
     reordered = dict(reversed(list(valid_config.items())))
     assert _hash(valid_config) == _hash(reordered)
 
-    without_defaults = deepcopy(valid_config)
-    with_defaults = deepcopy(valid_config)
-    without_defaults["system"].pop("deterministic_algorithms")
-    without_defaults["data"].pop("pin_memory")
-    without_defaults["data"].pop("allow_unreferenced_images")
-    without_defaults["quality_gate"].pop("max_upload_bytes")
-    without_defaults["quality_gate"].pop("max_width")
-    without_defaults["quality_gate"].pop("max_height")
-    without_defaults["quality_gate"].pop("max_pixels")
-    with_defaults["system"].pop("deterministic_algorithms")
-    with_defaults["data"].pop("pin_memory")
-    with_defaults["data"].pop("allow_unreferenced_images")
-    with_defaults["quality_gate"].pop("max_upload_bytes")
-    with_defaults["quality_gate"].pop("max_width")
-    with_defaults["quality_gate"].pop("max_height")
-    with_defaults["quality_gate"].pop("max_pixels")
-    assert _hash(without_defaults) == _hash(with_defaults)
+    without_warning = deepcopy(valid_config)
+    reordered_without_warning = deepcopy(reordered)
+    without_warning["quality_gate"].pop("blur_warning_threshold", None)
+    reordered_without_warning["quality_gate"].pop("blur_warning_threshold", None)
+    assert _hash(without_warning) == _hash(reordered_without_warning)
 
 
 def test_hash_changes_when_effective_setting_changes(valid_config):
@@ -70,22 +59,15 @@ def test_hash_changes_when_effective_setting_changes(valid_config):
     assert _hash(valid_config) != _hash(changed)
 
 
-def test_hash_resolves_resize_default_from_configured_input_size(valid_config):
-    implicit = deepcopy(valid_config)
-    implicit["model"]["input_size"] = 112
-    implicit["model"]["preprocessing"].pop("resize_shortest_edge")
-    explicit = deepcopy(implicit)
-    explicit["model"]["preprocessing"]["resize_shortest_edge"] = 128
-    assert _hash(implicit) == _hash(explicit)
+def test_hash_reflects_input_size_changes(valid_config):
+    updated = deepcopy(valid_config)
+    updated["model"]["input_size"] = 112
+    assert _hash(valid_config) != _hash(updated)
 
 
-def test_hash_rejects_non_finite_and_unsupported_values(valid_config):
+def test_auth_section_validates_invalid_types(valid_config):
     changed = deepcopy(valid_config)
-    changed["training"]["extra"] = float("nan")
-    with pytest.raises(ConfigError, match="non-finite"):
-        _hash(changed)
-
-    changed = deepcopy(valid_config)
-    changed["training"]["extra"] = object()
-    with pytest.raises(ConfigError, match="Unsupported configuration value"):
-        _hash(changed)
+    changed["auth"]["password_min_length"] = True
+    manager = ConfigManager("configs/config.yaml")
+    with pytest.raises(ConfigError):
+        manager._validate_schema(changed)

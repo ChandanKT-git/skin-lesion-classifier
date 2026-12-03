@@ -5,6 +5,8 @@ import pandas as pd
 import pytest
 from PIL import Image
 
+pytest.importorskip("kagglehub")
+
 from scripts import download_ham10000 as downloader
 from skin_lesion.data.loader import CLASS_ORDER
 from skin_lesion.exceptions import DataLoadError

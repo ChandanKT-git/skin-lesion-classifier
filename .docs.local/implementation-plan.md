@@ -1,8 +1,8 @@
 # Skin Lesion Classifier — DINOv2 Implementation Plan (Revised)
 
-**Document Version:** 1.6.0 (Adds Phase 11: FastAPI Service Adapter, Next.js Web Frontend & Demo Seeding)  
-**Audit Date:** 2026-11-30 (Phases 0–8 audited 2026-11-24 at `49e0c35`; Phase 9 completed 2026-11-28; Phase 10 & 11 audited 2026-11-30 at `33ba653`)  
-**Git Revision:** `33ba653` (`main`)  
+**Document Version:** 1.7.0 (Adds Phase 12: OOD Dermoscopy Domain Gate, Phase 13: Docker/Vultr Deployment & Polish, plus Audit & Improvement Roadmap)  
+**Audit Date:** 2026-12-04 (Phases 0–8 audited 2026-11-24 at `49e0c35`; Phase 9 completed 2026-11-28; Phase 10–11 audited 2026-11-30 at `33ba653`; Phases 12–13 audited 2026-12-04 at `a17a07f`)  
+**Git Revision:** `a17a07f` (`main`)  
 **Primary Backbone:** Pretrained DINOv2 Vision Transformer (`dinov2_vits14`, 384-dim, 14×14 patch size) + 7-class linear head  
 **Extended Backbones & Ensembles:** DINOv2-LoRA (`r=8, alpha=16`), ConvNeXt-Tiny (Stage 3 + Head fine-tuned), ViT + CNN Late Fusion Ensemble  
 **Dataset:** HAM10000 (10,015 dermatoscopic images, 7 classes)  
@@ -617,9 +617,51 @@ flowchart TD
 
 ---
 
+### Phase 12: Out-of-Distribution (OOD) Dermoscopy Domain Gate (Complete)
+
+**Goal:** Prevent non-dermoscopic uploads (general photography, animals, objects, screenshots) from receiving 7-class dermatology predictions or entering case history.
+
+#### Step 12.1 — Cosine Manifold OOD Gate (`src/skin_lesion/inference/ood_gate.py`)
+- Implements `OODGateResult` and `check_dermoscopy_domain(query_embedding, rag_index, threshold=0.45)`.
+- Compares the L2-normalized 384-d DINOv2-LoRA query embedding against `artifacts/rag/ham10000_rag_index.npz`, computing `top_similarity` and `mean_top5_similarity`.
+- Fails open (`None`) when the reference index or embedding is absent (preserving mocked/unit-test compatibility) and rejects out-of-domain images with an explanatory message when `top_similarity < threshold`.
+- Configured via `quality_gate.ood_similarity_threshold: 0.45` in `configs/config.yaml`.
+
+#### Step 12.2 — API, Streamlit & Next.js Persona UI Integration
+- **FastAPI (`src/skin_lesion/api/main.py`):** Evaluates `check_dermoscopy_domain()` in `/api/predictions/analyze` before saving or returning results; returns HTTP `422` with structured `ood_rejected: true`, `top_similarity`, and `threshold`.
+- **Streamlit (`src/skin_lesion/app/pages/upload.py`):** Invokes `check_dermoscopy_domain()` before rendering predictions.
+- **Next.js (`frontend/src/components/workspace-client.tsx`, `globals.css`):** Renders persona-aware OOD rejection cards (clinical retake guidance for Doctors vs. manifold similarity vs. threshold telemetry for ML Reviewers).
+
+#### Step 12.3 — OOD Gate Verification (`tests/test_ood_gate.py`)
+- Unit and FastAPI `TestClient` integration tests verifying orthogonal/out-of-domain rejection (`422`), in-domain acceptance, and fail-open behavior when the index is unavailable.
+
+---
+
+### Phase 13: Production Containerization, Vultr Deployment & UI Polish (Complete)
+
+**Goal:** Package DermaAI for reproducible cloud deployment with HTTPS reverse proxying, lightweight asset bundling, and production UI documentation.
+
+#### Step 13.1 — Docker & Multi-Service Compose (`Dockerfile.api`, `frontend/Dockerfile`, `docker-compose.yml`)
+- `Dockerfile.api`: `python:3.12-slim` image installing CPU-only PyTorch wheels, pre-caching `dinov2_vits14` hub weights/repo structure, seeding demo data, and serving Uvicorn on port `8000` with `/api/health` checks.
+- `frontend/Dockerfile`: Builds and serves the Next.js 16 production app (`web:3000`).
+- `docker-compose.yml`, `.dockerignore`, `.env.example`: Orchestrates `api`, `web`, and `caddy` services with persistent `./data` and `./artifacts` volumes.
+
+#### Step 13.2 — Vultr VM Bootstrap, Caddy & Systemd (`deploy/`)
+- `deploy/Caddyfile`: Configured 22 MB max request body, zstd/gzip compression, and reverse proxy to Next.js.
+- `deploy/systemd/dermaai-api.service` & `dermaai-web.service`: Managed systemd unit definitions.
+- `deploy/vultr_setup.sh`: Automated Ubuntu 24.04 LTS bootstrap (2 GB swapfile, Node.js 22, Caddy, CPU PyTorch `.venv`, UFW firewall rules) backing the live demo (`https://dermaai.139.84.144.176.sslip.io/`).
+
+#### Step 13.3 — Deployment Asset Packaging (`scripts/export_deployment_assets.py`)
+- Packages git-ignored runtime assets—the 107 MB ConvNeXt bundle (`artifacts/convnext/bundles/model_bundle.pth`) plus only the ~25–35 MB of HAM10000 JPEGs referenced in `artifacts/rag/ham10000_rag_index.npz` (avoiding the 2.6 GB full dataset)—into `dist_assets/dermaai_vultr_assets.tar.gz`.
+
+#### Step 13.4 — UI Polish & Documentation (`README.md`, `frontend/src/app/globals.css`, `docs/screenshots/`)
+- Captured 6 production UI screenshots in `docs/screenshots/`, updated `README.md` with architecture diagrams and live demo instructions, and fixed Clinical Notes form layout in `frontend/src/app/globals.css` (`a17a07f`).
+
+---
+
 ## 3. Progress Audit Summary
 
-**Audit Date:** 2026-11-30 | **Revision:** `33ba653` (`main`)
+**Audit Date:** 2026-12-04 | **Revision:** `a17a07f` (`main`)
 
 | Step | Milestone | Status | Details |
 |:---:|---|:---:|---|
@@ -684,11 +726,51 @@ flowchart TD
 | **11.3** | Demo Data Seeding | ✅ Complete | `scripts/seed_demo_data.py` seeding demo cases, clinical notes & ML reviews |
 | **11.4** | FastAPI Integration Tests | ✅ Complete | `tests/test_api.py` covering auth, cookies, origin checks, inference, scoping, reviews & CSV export |
 | **11.5** | Multi-Backbone Grad-CAM & Ensemble Saliency | ✅ Complete | `src/skin_lesion/inference/saliency.py` & `tests/test_saliency.py` across Streamlit & Next.js/FastAPI personas |
+| **12.1** | Cosine Manifold OOD Gate | ✅ Complete | `src/skin_lesion/inference/ood_gate.py` rejecting non-dermoscopic uploads (`top_similarity < 0.45`) |
+| **12.2** | OOD Gate UI & API Wiring | ✅ Complete | FastAPI `422` `ood_rejected` response, Streamlit gate, and persona-aware Next.js error cards |
+| **12.3** | OOD Gate Tests | ✅ Complete | `tests/test_ood_gate.py` unit and FastAPI integration tests |
+| **13.1** | Docker & Multi-Service Compose | ✅ Complete | `Dockerfile.api`, `frontend/Dockerfile`, `docker-compose.yml` (`api` + `web` + `caddy`) |
+| **13.2** | Vultr VM, Caddy & Systemd | ✅ Complete | `deploy/Caddyfile`, `deploy/systemd/*.service`, `deploy/vultr_setup.sh` |
+| **13.3** | Deployment Asset Packaging | ✅ Complete | `scripts/export_deployment_assets.py` bundling ConvNeXt + RAG reference JPEGs |
+| **13.4** | UI Polish & Screenshots | ✅ Complete | `docs/screenshots/`, `README.md` update, and Clinical Notes form layout fix (`a17a07f`) |
 
 ---
 
 ## 4. Summary
 
-- **Total Steps:** 60
-- **Completed:** 60 (100.0%)
+- **Total Steps:** 67
+- **Completed:** 67 (100.0%)
 - **Pending / In Progress:** 0 (0.0%)
+
+---
+
+## 5. Technical Debt & Suggested Improvements
+
+Audit of the repository at revision `a17a07f` (including `.venv/bin/pytest` and `frontend` lint/typecheck) identified concrete engineering fixes and high-impact next-phase enhancements:
+
+### 5.1 Immediate Engineering & Test Hygiene Fixes (High Priority)
+1. **Reconciled Test Suites (✅ Resolved at `a17a07f+`):**
+   - `tests/test_download_ham10000.py`: Uses `pytest.importorskip("kagglehub")` so collection skips cleanly when optional download extras are not installed in `.venv`.
+   - `tests/test_config_hardening.py` & `tests/test_phase02_hardening.py`: Reconciled assertions with current `ConfigManager`, `QualityGate`, `HAM10000Loader`, `HAM10000Dataset`, `DINOv2Preprocessor`, and `seed_everything` APIs.
+   - `tests/test_trainer.py::test_create_oversampling_sampler`: Converted 0-d scalar weight tensors with `.item()` before `pytest.approx` comparison.
+   - Full `.venv/bin/pytest -q` suite now passes (**309 passed, 1 skipped**, `0` failures).
+2. **Clean Up Stub Module (`src/skin_lesion/evaluation/metrics.py`):**
+   - Currently contains only a 1-line docstring while all evaluation logic lives in `src/skin_lesion/evaluation/oof.py`. Either expose clean helper aliases or remove the stub to prevent confusion.
+3. **Move Pending-Analysis Store Out of Process Memory (`src/skin_lesion/api/main.py`):**
+   - Unconsented `/api/predictions/analyze` results currently live in an in-process 15-minute memory dict, restricting `scripts/run_api.py` to a single Uvicorn worker. Persist pending tokens in a short-TTL SQLite table (or Redis) to support multi-worker scaling.
+4. **Add Automated CI/CD & Proxy Rate Limiting:**
+   - Add a `.github/workflows/ci.yml` running `pytest`, `ruff`/linting, and `cd frontend && npm run lint && npx tsc --noEmit` on every push/PR.
+   - Configure request rate limiting in Caddy (`deploy/Caddyfile`) or FastAPI middleware for public endpoints (`/api/auth/*`, `/api/predictions/analyze`).
+
+### 5.2 Product & Gen AI Differentiation Upgrades (Next Phases)
+1. **Policy-Grounded Multimodal Clinical Copilot (VLM + Deterministic Guardrails):**
+   - Feed the uploaded image, calibrated ViT+CNN probabilities, `DecisionPolicy` flags (`risk_flags`, `is_inconclusive`), Grad-CAM hotspot telemetry, and Top-3 Visual RAG neighbors into a VLM enforcing a **strict Pydantic JSON schema** (ABCDE observations, Top-2 differential reasoning, urgency tier, plain-English summary).
+   - Enforce a **deterministic post-generation safety verifier** guaranteeing **0% policy contradiction** (never downplaying active `mel`/`bcc`/`akiec` flags or `is_inconclusive`).
+2. **ViT-vs-CNN Disagreement "Tumor Board" Agent:**
+   - When DINOv2-LoRA (global attention) and ConvNeXt-Tiny (local texture) diverge strongly on a case, trigger an observable multi-step agent workflow comparing each branch's Grad-CAM/Visual RAG evidence and streaming a consensus memo via **Server-Sent Events (SSE)**.
+3. **Longitudinal "Lesion Evolution Tracker" (Temporal Delta RAG):**
+   - Extend `docs/schema.sql` (`lesions -> visits` linked by anatomical site) to compute **384-d DINOv2 embedding drift** and calibrated probability shift across follow-up scans, paired with a before/after swipe comparator in Next.js.
+4. **Interactive Patch-Level ROI Inspection & Clinical Export:**
+   - Let clinicians draw a bounding box on the Next.js canvas to query patch-level DINOv2 attention + VLM explanation for a specific border/globule, and add one-click **FHIR `DiagnosticReport` JSON** and **Annotated PDF Referral** exports.
+5. **Automated Gen AI Eval & Red-Team Suite:**
+   - Build a `CopilotEvaluator` benchmark over 50–100 OOF edge cases measuring policy contradiction rate, numeric faithfulness, Visual RAG Precision@3, prompt-injection resilience, and P50/P95 latency.

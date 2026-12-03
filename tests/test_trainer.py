@@ -113,8 +113,8 @@ def test_create_oversampling_sampler(mock_train_df):
     # Sample weight for df should be 65x that of nv
     df_sample_idx = labels.index("df")
     nv_sample_idx = labels.index("nv")
-    assert weights[df_sample_idx] > weights[nv_sample_idx]
-    assert weights[df_sample_idx] == pytest.approx(65.0 * weights[nv_sample_idx], rel=1e-3)
+    assert weights[df_sample_idx].item() > weights[nv_sample_idx].item()
+    assert weights[df_sample_idx].item() == pytest.approx(65.0 * weights[nv_sample_idx].item(), rel=1e-3)
 
 
 @pytest.mark.parametrize(

@@ -83,6 +83,12 @@ ${CADDY_ADDR} {
 EOF
 systemctl reload caddy || systemctl restart caddy
 
+if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
+    echo "==> Opening HTTP (80) and HTTPS (443) in UFW firewall..."
+    ufw allow 80/tcp
+    ufw allow 443/tcp
+fi
+
 echo "=================================================================="
 echo "DermaAI deployed and running!"
 if [ -n "${SITE_DOMAIN}" ]; then
