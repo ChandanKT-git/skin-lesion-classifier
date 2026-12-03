@@ -60,6 +60,13 @@ class SaveAnalysis(BaseModel):
     clinical_note: Optional[str] = Field(default=None, max_length=4000)
 
 
+class CopilotAnalyzeRequest(BaseModel):
+    analysis_id: Optional[str] = Field(default=None, max_length=256)
+    prediction_id: Optional[str] = Field(default=None, max_length=128)
+    persona: Optional[Literal["doctor", "ml_reviewer"]] = None
+    clinical_note_override: Optional[str] = Field(default=None, max_length=4000)
+
+
 class AuditReview(BaseModel):
     review_status: Literal["confirmed", "disagree", "uncertain", "excluded"]
     reviewer_label: Optional[Literal["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc", "indeterminate"]] = None
@@ -164,6 +171,7 @@ def create_app(
     persistence_services: Optional[PersistenceServices] = None,
     persistence_factory: Optional[Callable[[], PersistenceServices]] = None,
     prediction_service_factory: Optional[Callable[..., Any]] = None,
+    copilot_service_factory: Optional[Callable[[dict[str, Any]], Any]] = None,
     settings: Optional[dict[str, Any]] = None,
 ) -> FastAPI:
     """Create the API; injection points keep integration tests on an isolated database."""
@@ -171,6 +179,7 @@ def create_app(
     app.state.persistence_services = persistence_services
     app.state.persistence_factory = persistence_factory
     app.state.prediction_service_factory = prediction_service_factory
+    app.state.copilot_service_factory = copilot_service_factory
     app.state.settings = settings
     app.state.services_lock = threading.Lock()
     app.state.pending_analyses = {}
@@ -204,6 +213,29 @@ def create_app(
             return factory
         from skin_lesion.app.services import get_prediction_service
         return get_prediction_service
+
+    def copilot_service_for(request: Request):
+        cfg = config_for(request)
+        cop_cfg = dict(cfg.get("copilot") or {})
+        factory = request.app.state.copilot_service_factory
+        if factory is not None:
+            return factory(cop_cfg)
+        from skin_lesion.copilot.service import CopilotService
+        return CopilotService(config=cop_cfg)
+
+    def copilot_meta(request: Request) -> dict[str, Any]:
+        cfg = config_for(request)
+        cop_cfg = dict(cfg.get("copilot") or {})
+        srv = copilot_service_for(request)
+        provider = getattr(srv, "provider", None)
+        return {
+            "enabled": bool(cop_cfg.get("enabled", True)),
+            "auto_trigger": bool(cop_cfg.get("auto_trigger", True)),
+            "stream_enabled": bool(cop_cfg.get("stream_enabled", True)),
+            "vlm_configured": bool(getattr(srv, "is_vlm_configured", False)),
+            "provider": getattr(provider, "provider_name", "fallback"),
+            "model_name": getattr(provider, "model_name", "deterministic-policy-v1"),
+        }
 
     def cookie_settings(request: Request) -> tuple[str, int, bool]:
         auth = config_for(request).get("auth", {})
@@ -343,6 +375,7 @@ def create_app(
             "default_track_id": default_track_id_for_role(user.role),
             "sections": ["analysis", "cases", "evidence", "model_card"],
             "role": user.role,
+            "copilot": copilot_meta(request),
         }
 
     @app.post("/api/images/quality-check")
@@ -559,6 +592,19 @@ def create_app(
             class_probabilities=dict(result.class_probabilities),
             risk_flags=list(result.risk_flags),
         )
+        serialized_saliency = serialize_saliency_report(saliency_report)
+        ensemble_breakdown = _json_value(getattr(service, "last_member_breakdown", None))
+        if analysis_id is not None:
+            with request.app.state.pending_lock:
+                entry = request.app.state.pending_analyses.get(analysis_id)
+                if entry is not None:
+                    entry["decision_trace"] = _json_value(decision_trace)
+                    entry["saliency"] = serialized_saliency
+                    entry["crop_image"] = saliency_report.crop_image if saliency_report is not None else sanitized_image
+                    entry["visual_rag"] = visual_rag
+                    entry["ensemble_breakdown"] = ensemble_breakdown
+                    entry["clinical_note"] = clinical_note if user.role == "doctor" else None
+                    entry["copilot_reports"] = {}
         return {
             "file_name": file_name,
             "dimensions": {"width": dimensions[0], "height": dimensions[1]},
@@ -571,14 +617,15 @@ def create_app(
             },
             "result": _json_value(result),
             "clinical_summary": clinical_summary,
-            "saliency": serialize_saliency_report(saliency_report),
+            "saliency": serialized_saliency,
             "visual_rag": visual_rag,
             "decision_trace": _json_value(decision_trace),
             "latency_ms": elapsed_s * 1000,
             "model_track": track_id,
             "analysis_id": analysis_id,
-            "ensemble_breakdown": _json_value(getattr(service, "last_member_breakdown", None)),
+            "ensemble_breakdown": ensemble_breakdown,
             "saved_case": save_result,
+            "copilot_meta": copilot_meta(request),
         }
 
     @app.post("/api/predictions/compare")
@@ -655,6 +702,14 @@ def create_app(
                 latency_s=analysis["latency_s"],
                 clinical_note=clinical_note if user.role == "doctor" else None,
             )
+            if record is not None:
+                for report_dict in (analysis.get("copilot_reports") or {}).values():
+                    try:
+                        services_for(request).history.save_copilot_report(
+                            record.prediction_id, report_dict, actor=user
+                        )
+                    except Exception:
+                        pass
         except (PersistenceError, AuthorizationError) as exc:
             with request.app.state.pending_lock:
                 if analysis_id in pending:
@@ -668,6 +723,168 @@ def create_app(
         with request.app.state.pending_lock:
             request.app.state.pending_analyses.pop(analysis_id, None)
         return {"saved_case": _safe_case(record) if record else None}
+
+    def _resolve_copilot_inputs(payload: CopilotAnalyzeRequest, request: Request, user: UserRecord):
+        from skin_lesion.copilot.context_builder import build_copilot_context
+        from skin_lesion.dataclasses import PredictionResult
+
+        cfg = config_for(request)
+        cop_cfg = dict(cfg.get("copilot") or {})
+        qg_cfg = dict(cfg.get("quality_gate") or {})
+        blur_warn = float(qg_cfg.get("blur_warning_threshold", 35.0))
+        js_thresh = float(cop_cfg.get("js_conflict_threshold", 0.12))
+        include_crop = bool(cop_cfg.get("include_image_crop", True))
+
+        effective_persona = "doctor" if user.role == "doctor" else (payload.persona or "ml_reviewer")
+
+        if not payload.analysis_id and not payload.prediction_id:
+            raise HTTPException(status_code=422, detail="Either analysis_id or prediction_id is required.")
+
+        if payload.analysis_id:
+            pending = request.app.state.pending_analyses
+            with request.app.state.pending_lock:
+                entry = pending.get(payload.analysis_id)
+                if entry is None or time_module.monotonic() - entry["created"] > 900:
+                    pending.pop(payload.analysis_id, None)
+                    raise HTTPException(status_code=404, detail="This analysis has expired. Please analyze the image again.")
+                if entry["user_id"] != user.user_id:
+                    raise HTTPException(status_code=404, detail="Analysis not found.")
+                result = entry["result"]
+                decision_trace = entry.get("decision_trace")
+                saliency_payload = entry.get("saliency")
+                visual_rag_payload = entry.get("visual_rag")
+                ensemble_breakdown = entry.get("ensemble_breakdown")
+                crop_image = entry.get("crop_image") or entry.get("image")
+                raw_note = payload.clinical_note_override if (user.role == "doctor" and payload.clinical_note_override is not None) else entry.get("clinical_note")
+            ctx = build_copilot_context(
+                persona=effective_persona,
+                result=result,
+                decision_trace=decision_trace,
+                saliency_payload=saliency_payload,
+                visual_rag_payload=visual_rag_payload,
+                ensemble_breakdown=ensemble_breakdown,
+                clinical_note=raw_note,
+                crop_image=crop_image,
+                blur_warning_threshold=blur_warn,
+                js_conflict_threshold=js_thresh,
+                include_image_crop=include_crop,
+            )
+            return ctx, ("pending", payload.analysis_id), effective_persona
+
+        # Saved case path
+        manager = services_for(request).history
+        record = manager.get_case(str(payload.prediction_id), actor=user)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Case not found or not accessible.")
+        image = manager.load_image(record)
+        pseudo_res = PredictionResult(
+            predicted_class=record.predicted_class,
+            confidence=record.confidence,
+            class_probabilities=dict(record.probabilities),
+            is_inconclusive=record.inconclusive,
+            risk_flags=list(record.risk_flags),
+            model_version=record.model_version,
+            config_hash=record.config_hash or "",
+            quality_gate_passed=record.quality_gate_passed,
+            blur_score=record.blur_score or 0.0,
+        )
+        decision_trace = None
+        saliency_payload = None
+        if image is not None and request.app.state.prediction_service_factory is None:
+            try:
+                from skin_lesion.app.services import compute_case_saliency_report, get_prediction_service, resolve_track_id_for_model_version
+                from skin_lesion.inference.saliency import serialize_saliency_report
+
+                tid = resolve_track_id_for_model_version(record.model_version)
+                srv = get_prediction_service(track_id=tid)
+                bundle = getattr(srv, "model_bundle", None)
+                if bundle is not None and hasattr(srv, "decision_policy"):
+                    decision_trace = srv.decision_policy.explain(
+                        probs=pseudo_res.class_probabilities,
+                        global_thresh=bundle.global_confidence_threshold,
+                        risk_thresh=bundle.high_risk_thresholds,
+                    )
+                rep = compute_case_saliency_report(image, pseudo_res, active_service=srv, model_version=record.model_version)
+                saliency_payload = serialize_saliency_report(rep)
+            except Exception:
+                pass
+        raw_note = payload.clinical_note_override if (user.role == "doctor" and payload.clinical_note_override is not None) else record.clinical_note_preview
+        ctx = build_copilot_context(
+            persona=effective_persona,
+            result=pseudo_res,
+            decision_trace=decision_trace,
+            saliency_payload=saliency_payload,
+            visual_rag_payload=None,
+            ensemble_breakdown=None,
+            clinical_note=raw_note,
+            crop_image=image,
+            blur_warning_threshold=blur_warn,
+            js_conflict_threshold=js_thresh,
+            include_image_crop=include_crop,
+        )
+        return ctx, ("saved", str(payload.prediction_id)), effective_persona
+
+    def _store_copilot_report(target_kind: str, target_id: str, persona: str, report_dict: dict[str, Any], request: Request, user: UserRecord) -> None:
+        if target_kind == "pending":
+            with request.app.state.pending_lock:
+                entry = request.app.state.pending_analyses.get(target_id)
+                if entry is not None and entry.get("user_id") == user.user_id:
+                    entry.setdefault("copilot_reports", {})[persona] = report_dict
+        elif target_kind == "saved":
+            try:
+                services_for(request).history.save_copilot_report(target_id, report_dict, actor=user)
+            except Exception:
+                pass
+
+    @app.post("/api/copilot/analyze")
+    def copilot_analyze(payload: CopilotAnalyzeRequest, request: Request, response: Response):
+        user = current_user(request)
+        ctx, (target_kind, target_id), effective_persona = _resolve_copilot_inputs(payload, request, user)
+        copilot_srv = copilot_service_for(request)
+        report = copilot_srv.generate(ctx)
+        report_dict = report.model_dump()
+        _store_copilot_report(target_kind, target_id, effective_persona, report_dict, request, user)
+        response.headers["Cache-Control"] = "no-store"
+        return {"report": report_dict}
+
+    @app.post("/api/copilot/stream")
+    def copilot_stream(payload: CopilotAnalyzeRequest, request: Request):
+        user = current_user(request)
+        ctx, (target_kind, target_id), effective_persona = _resolve_copilot_inputs(payload, request, user)
+        copilot_srv = copilot_service_for(request)
+
+        def _event_iter():
+            try:
+                for evt in copilot_srv.stream(ctx):
+                    if evt.event == "complete" and evt.report is not None:
+                        _store_copilot_report(
+                            target_kind, target_id, effective_persona, evt.report.model_dump(), request, user
+                        )
+                    yield f"event: {evt.event}\ndata: {evt.model_dump_json()}\n\n"
+            except Exception:
+                from skin_lesion.copilot.schemas import CopilotStreamEvent
+                err_evt = CopilotStreamEvent(
+                    event="error",
+                    message="Copilot synthesis encountered an error; please retry or proceed with standard clinical review.",
+                )
+                yield f"event: error\ndata: {err_evt.model_dump_json()}\n\n"
+
+        return StreamingResponse(
+            _event_iter(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.get("/api/cases/{prediction_id}/copilot")
+    def get_case_copilot(prediction_id: str, request: Request, persona: Optional[Literal["doctor", "ml_reviewer"]] = None):
+        user = current_user(request)
+        manager = services_for(request).history
+        record = manager.get_case(prediction_id, actor=user)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Case not found or not accessible.")
+        effective_persona = "doctor" if user.role == "doctor" else persona
+        report = manager.get_copilot_report(prediction_id, actor=user, persona=effective_persona)
+        return {"report": report}
 
     @app.get("/api/cases")
     def list_cases(

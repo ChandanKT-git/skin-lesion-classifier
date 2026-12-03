@@ -44,7 +44,7 @@ async function proxy(request: Request, context: RouteContext) {
   }
 
   const responseHeaders = new Headers();
-  for (const name of ["content-type", "content-disposition", "cache-control", "www-authenticate"]) {
+  for (const name of ["content-type", "content-disposition", "cache-control", "www-authenticate", "x-accel-buffering"]) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
