@@ -875,6 +875,15 @@ def create_app(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    @app.get("/api/copilot/models")
+    def copilot_models(request: Request):
+        current_user(request)
+        from skin_lesion.copilot.providers import get_provider_catalog
+        return {
+            "active": copilot_meta(request),
+            "providers": get_provider_catalog(),
+        }
+
     @app.get("/api/cases/{prediction_id}/copilot")
     def get_case_copilot(prediction_id: str, request: Request, persona: Optional[Literal["doctor", "ml_reviewer"]] = None):
         user = current_user(request)
