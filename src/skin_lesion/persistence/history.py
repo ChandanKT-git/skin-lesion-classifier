@@ -426,6 +426,37 @@ class HistoryManager:
         """Purges cases past retention plus orphaned image files. Returns expired cases deleted."""
         return self.run_retention_cleanup().expired_deleted
 
+    # ------------------------------------------------------------------ copilot reports
+    def save_copilot_report(
+        self,
+        prediction_id: str,
+        report_dict: Mapping[str, Any],
+        *,
+        actor: Optional[UserRecord] = None,
+    ) -> None:
+        """Persists a verified copilot report only if ``actor`` may access the saved case."""
+        if actor is not None:
+            record = self.get_case(prediction_id, actor=actor)
+            if record is None:
+                raise AuthorizationError("Case not found or not accessible.")
+        self.repository.save_copilot_report(prediction_id, report_dict)
+
+    def get_copilot_report(
+        self,
+        prediction_id: str,
+        *,
+        actor: Optional[UserRecord] = None,
+        persona: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Returns the latest stored copilot report if ``actor`` may access ``prediction_id``."""
+        if actor is not None:
+            record = self.get_case(prediction_id, actor=actor)
+            if record is None:
+                return None
+            if actor.role == "doctor":
+                persona = "doctor"
+        return self.repository.get_latest_copilot_report(prediction_id, persona=persona)
+
     def run_retention_cleanup(self) -> CleanupReport:
         report = CleanupReport()
         for prediction_id, storage_key in self.repository.list_expired():

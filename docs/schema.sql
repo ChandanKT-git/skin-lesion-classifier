@@ -1,5 +1,5 @@
--- DermaAI SQLite Schema v2 (Dual Personas, Auth, Role-Scoped Audit & Cookie Sessions)
--- Fresh installs execute this DDL directly; legacy v1 databases are upgraded first by
+-- DermaAI SQLite Schema v3 (Adds Consent-Scoped Copilot Reports)
+-- Fresh installs execute this DDL directly; legacy v1/v2 databases are upgraded first by
 -- src/skin_lesion/persistence/migrations.py before this script is replayed.
 PRAGMA foreign_keys = ON;
 
@@ -107,6 +107,21 @@ CREATE TABLE IF NOT EXISTS auth_events (
     details_json TEXT NOT NULL DEFAULT '{}'
 );
 
+CREATE TABLE IF NOT EXISTS copilot_reports (
+    report_id TEXT PRIMARY KEY,
+    prediction_id TEXT NOT NULL,
+    persona TEXT NOT NULL CHECK (persona IN ('doctor','ml_reviewer')),
+    generation_mode TEXT NOT NULL CHECK (generation_mode IN ('vlm','deterministic_fallback')),
+    provider TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    verifier_passed INTEGER NOT NULL CHECK (verifier_passed IN (0,1)),
+    report_json TEXT NOT NULL,
+    latency_ms REAL CHECK (latency_ms IS NULL OR latency_ms >= 0),
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (prediction_id) REFERENCES predictions(prediction_id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_predictions_created_at ON predictions(created_at);
 CREATE INDEX IF NOT EXISTS idx_predictions_class_created ON
     predictions(predicted_class, created_at);
@@ -124,3 +139,5 @@ CREATE INDEX IF NOT EXISTS idx_auth_events_user_time ON
     auth_events(username, event_at);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON
     user_sessions(user_id, expires_at);
+CREATE INDEX IF NOT EXISTS idx_copilot_reports_case ON
+    copilot_reports(prediction_id, persona, created_at);

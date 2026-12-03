@@ -49,6 +49,7 @@ def test_schema_creates_all_tables_and_is_idempotent(manager):
         "audit_events",
         "case_reviews",
         "auth_events",
+        "copilot_reports",
     } <= tables
     indexes = {
         r[0]
@@ -61,8 +62,9 @@ def test_schema_creates_all_tables_and_is_idempotent(manager):
         "idx_case_reviews_case_kind",
         "idx_auth_events_user_time",
         "idx_user_sessions_user",
+        "idx_copilot_reports_case",
     } <= indexes
-    assert conn.execute("PRAGMA user_version;").fetchone()[0] == 2
+    assert conn.execute("PRAGMA user_version;").fetchone()[0] == 3
 
 
 def test_foreign_key_violation_rejected(manager):
