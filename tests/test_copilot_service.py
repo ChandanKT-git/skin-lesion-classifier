@@ -9,6 +9,7 @@ from skin_lesion.copilot.providers import (
     NullFallbackProvider,
     OpenAICompatibleProvider,
     VLMGenerationResult,
+    get_provider_catalog,
     resolve_provider,
 )
 from skin_lesion.copilot.service import CopilotService
@@ -40,16 +41,30 @@ def test_resolve_provider_priority_and_fallback(monkeypatch):
     p_openai = resolve_provider({"enabled": True, "provider": "auto"})
     assert isinstance(p_openai, OpenAICompatibleProvider)
     assert p_openai.provider_name == "openai"
+    assert p_openai.model_name == "gpt-5-nano"
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    p_openrouter = resolve_provider({"enabled": True, "provider": "auto"})
+    assert isinstance(p_openrouter, OpenAICompatibleProvider)
+    assert p_openrouter.provider_name == "openrouter"
+    assert p_openrouter.model_name == "google/gemma-4-26b-a4b-it:free"
 
     monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
     p_groq = resolve_provider({"enabled": True, "provider": "auto"})
     assert isinstance(p_groq, OpenAICompatibleProvider)
     assert p_groq.provider_name == "groq"
+    assert p_groq.model_name == "qwen/qwen3.8-27b"
 
     monkeypatch.setenv("GEMINI_API_KEY", "gem-test")
     p_gemini = resolve_provider({"enabled": True, "provider": "auto"})
     assert isinstance(p_gemini, GeminiMultimodalProvider)
-    assert p_gemini.model_name == "gemini-2.5-flash-lite"
+    assert p_gemini.model_name == "gemini-3.5-flash-lite"
+
+    catalog = get_provider_catalog()
+    assert catalog["gemini"]["default_model"] == "gemini-3.5-flash-lite"
+    assert catalog["groq"]["default_model"] == "qwen/qwen3.8-27b"
+    assert catalog["openrouter"]["default_model"] == "google/gemma-4-26b-a4b-it:free"
+    assert catalog["openai"]["default_model"] == "gpt-5-nano"
 
 
 def test_copilot_service_retries_once_on_policy_violation_then_succeeds():

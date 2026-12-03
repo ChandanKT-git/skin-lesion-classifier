@@ -274,3 +274,11 @@ def test_copilot_stream_reviewer_mode_with_mocked_vlm(tmp_path, monkeypatch):
     assert rep["telemetry"]["provider"] == "gemini"
     assert rep["branch_conflict_detected"] is True
     assert "DINOv2-LoRA" in rep["structured"]["reviewer_conflict_brief"]
+
+    models_resp = client.get("/api/copilot/models")
+    assert models_resp.status_code == 200
+    providers_payload = models_resp.json()["providers"]
+    assert providers_payload["gemini"]["default_model"] == "gemini-3.5-flash-lite"
+    assert providers_payload["groq"]["default_model"] == "qwen/qwen3.8-27b"
+    assert providers_payload["openrouter"]["default_model"] == "google/gemma-4-26b-a4b-it:free"
+    assert providers_payload["openai"]["default_model"] == "gpt-5-nano"

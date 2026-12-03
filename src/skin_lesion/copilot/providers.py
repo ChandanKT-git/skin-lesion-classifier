@@ -65,9 +65,14 @@ def _post_json(url: str, headers: Dict[str, str], body: Dict[str, Any], timeout_
 
 
 class GeminiMultimodalProvider:
-    """Google Gemini API provider (default: gemini-2.5-flash-lite — free tier + ultra-low cost)."""
+    """Google Gemini API provider (default: gemini-3.5-flash-lite — active free-tier + low-cost multimodal)."""
 
-    DEFAULT_MODEL = "gemini-2.5-flash-lite"
+    DEFAULT_MODEL = "gemini-3.5-flash-lite"
+    SUGGESTED_MODELS = (
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-2.5-flash-lite",
+    )
 
     def __init__(self, api_key: str, model_name: Optional[str] = None):
         self.api_key = api_key
@@ -130,14 +135,33 @@ class OpenAICompatibleProvider:
     PROVIDER_DEFAULTS: Dict[str, tuple[str, str]] = {
         "groq": (
             "https://api.groq.com/openai/v1/chat/completions",
-            "meta-llama/llama-4-scout-17b-16e-instruct",
+            "qwen/qwen3.8-27b",
         ),
         "openrouter": (
             "https://openrouter.ai/api/v1/chat/completions",
-            "google/gemini-2.5-flash-lite",
+            "google/gemma-4-26b-a4b-it:free",
         ),
         "openai": (
             "https://api.openai.com/v1/chat/completions",
+            "gpt-5-nano",
+        ),
+    }
+
+    SUGGESTED_MODELS: Dict[str, tuple[str, ...]] = {
+        "groq": (
+            "qwen/qwen3.8-27b",
+        ),
+        "openrouter": (
+            "google/gemma-4-26b-a4b-it:free",
+            "google/gemma-4-31b-it:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "openrouter/free",
+            "google/gemini-2.5-flash-lite",
+            "meta-llama/llama-4-scout",
+        ),
+        "openai": (
+            "gpt-5-nano",
+            "gpt-4.1-nano",
             "gpt-4o-mini",
         ),
     }
@@ -262,3 +286,88 @@ def resolve_provider(config: Optional[Mapping[str, Any]] = None) -> VLMProvider:
             )
 
     return NullFallbackProvider()
+
+
+def get_provider_catalog() -> Dict[str, Dict[str, Any]]:
+    """Returns verified default & suggested models plus whether each provider key is configured."""
+    return {
+        "gemini": {
+            "default_model": GeminiMultimodalProvider.DEFAULT_MODEL,
+            "suggested_models": list(GeminiMultimodalProvider.SUGGESTED_MODELS),
+            "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+        },
+        "groq": {
+            "default_model": OpenAICompatibleProvider.PROVIDER_DEFAULTS["groq"][1],
+            "suggested_models": list(OpenAICompatibleProvider.SUGGESTED_MODELS["groq"]),
+            "configured": bool(os.getenv("GROQ_API_KEY", "").strip()),
+        },
+        "openrouter": {
+            "default_model": OpenAICompatibleProvider.PROVIDER_DEFAULTS["openrouter"][1],
+            "suggested_models": list(OpenAICompatibleProvider.SUGGESTED_MODELS["openrouter"]),
+            "configured": bool(os.getenv("OPENROUTER_API_KEY", "").strip()),
+        },
+        "openai": {
+            "default_model": OpenAICompatibleProvider.PROVIDER_DEFAULTS["openai"][1],
+            "suggested_models": list(OpenAICompatibleProvider.SUGGESTED_MODELS["openai"]),
+            "configured": bool(os.getenv("OPENAI_API_KEY", "").strip() or os.getenv("DERMAAI_VLM_BASE_URL", "").strip()),
+        },
+    }
+
+
+def fetch_available_models(provider_name: str, timeout_s: float = 8.0) -> list[str]:
+    """Queries live model IDs from a provider's /models endpoint when accessible, else returns suggested defaults."""
+    name = provider_name.strip().lower()
+    catalog = get_provider_catalog()
+    fallback = list(catalog.get(name, {}).get("suggested_models", []))
+    try:
+        if name == "gemini":
+            key = os.getenv("GEMINI_API_KEY", "").strip()
+            if not key:
+                return fallback
+            req = url_request.Request(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                headers={"x-goog-api-key": key},
+                method="GET",
+            )
+            with url_request.urlopen(req, timeout=timeout_s) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            models = [
+                str(m.get("name", "")).removeprefix("models/")
+                for m in data.get("models", [])
+                if "generateContent" in (m.get("supportedGenerationMethods") or [])
+            ]
+            return models or fallback
+
+        if name == "openrouter":
+            req = url_request.Request("https://openrouter.ai/api/v1/models", method="GET")
+            with url_request.urlopen(req, timeout=timeout_s) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            models = [
+                str(m["id"])
+                for m in data.get("data", [])
+                if "image" in ((m.get("architecture") or {}).get("input_modalities") or [])
+            ]
+            return models or fallback
+
+        if name in ("groq", "openai"):
+            key_env = "GROQ_API_KEY" if name == "groq" else "OPENAI_API_KEY"
+            key = os.getenv(key_env, "").strip()
+            if not key:
+                return fallback
+            base = (
+                "https://api.groq.com/openai/v1/models"
+                if name == "groq"
+                else (os.getenv("DERMAAI_VLM_BASE_URL") or "https://api.openai.com/v1").rstrip("/") + "/models"
+            )
+            req = url_request.Request(
+                base,
+                headers={"Authorization": f"Bearer {key}"},
+                method="GET",
+            )
+            with url_request.urlopen(req, timeout=timeout_s) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            models = [str(m["id"]) for m in data.get("data", []) if isinstance(m, dict) and m.get("id")]
+            return sorted(models) or fallback
+    except Exception:
+        return fallback
+    return fallback
