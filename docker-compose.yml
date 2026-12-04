@@ -11,6 +11,8 @@ services:
       DERMAAI_API_PORT: 8000
       DERMAAI_COOKIE_SECURE: ${DERMAAI_COOKIE_SECURE:-false}
       DERMAAI_ALLOWED_ORIGINS: ${DERMAAI_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
     volumes:
       - ./data:/app/data
       - ./artifacts:/app/artifacts

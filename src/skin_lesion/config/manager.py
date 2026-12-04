@@ -226,7 +226,23 @@ class ConfigManager:
                 if not isinstance(cname, str) or not cname.strip():
                     raise ConfigError("Field 'auth.cookie_name' must be a non-empty string")
 
-        # 11. Optional Section: copilot
+        # 11. Optional Section: ai
+        if "ai" in cfg:
+            ai_cfg = cfg["ai"]
+            if not isinstance(ai_cfg, dict):
+                raise ConfigError("Configuration section 'ai' must be a dictionary")
+            if "call_timeout_seconds" in ai_cfg:
+                value = ai_cfg["call_timeout_seconds"]
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 1:
+                    raise ConfigError("Field 'ai.call_timeout_seconds' must be a number >= 1")
+            if "max_output_tokens" in ai_cfg:
+                value = ai_cfg["max_output_tokens"]
+                if isinstance(value, bool) or not isinstance(value, int) or value < 64:
+                    raise ConfigError("Field 'ai.max_output_tokens' must be an integer >= 64")
+            if "model" in ai_cfg and (not isinstance(ai_cfg["model"], str) or not ai_cfg["model"].strip()):
+                raise ConfigError("Field 'ai.model' must be a non-empty string when provided")
+
+        # 12. Optional Section: copilot
         if "copilot" in cfg:
             cop_cfg = cfg["copilot"]
             if not isinstance(cop_cfg, dict):

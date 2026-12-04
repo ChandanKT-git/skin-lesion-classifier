@@ -83,6 +83,11 @@ auth:
   cookie_name: "derma_session"
   cookie_ttl_days: 7
 
+ai:
+  # Server-side Gemini configuration. Credentials come only from GEMINI_API_KEY.
+  call_timeout_seconds: 30
+  max_output_tokens: 900
+
 copilot:
   enabled: true
   auto_trigger: true
