@@ -1,9 +1,11 @@
 """FastAPI adapter that exposes the existing Python application services to Next.js."""
 from __future__ import annotations
 
+import asyncio
 import csv
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime, time, timezone
+import hashlib
 import io
 import json
 import os
@@ -18,7 +20,12 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from PIL import Image
+from starlette.concurrency import run_in_threadpool
 
+from skin_lesion.board.evidence import AnalysisEvidence, AnalysisEvidenceStore
+from skin_lesion.board.policy import assess_disagreement
+from skin_lesion.board.provider import provider_from_env
+from skin_lesion.board.workflow import AiRunManager, RunCapacityError, RunConflict, RunUnavailable
 from skin_lesion.config.manager import ConfigManager
 from skin_lesion.dataclasses import UserRecord
 from skin_lesion.exceptions import AuthenticationError, AuthorizationError, DuplicateUserError, PersistenceError, QualityGateError
@@ -58,6 +65,16 @@ class ClinicalNote(BaseModel):
 
 class SaveAnalysis(BaseModel):
     clinical_note: Optional[str] = Field(default=None, max_length=4000)
+
+
+class RegionRequest(BaseModel):
+    class_key: Literal["primary", "secondary"] = "primary"
+    branch: Literal["fused", "vit", "cnn"] = "fused"
+    x0: float = Field(ge=0, le=1)
+    y0: float = Field(ge=0, le=1)
+    x1: float = Field(ge=0, le=1)
+    y1: float = Field(ge=0, le=1)
+    question: str = Field(min_length=1, max_length=500)
 
 
 class CopilotAnalyzeRequest(BaseModel):
@@ -171,6 +188,7 @@ def create_app(
     persistence_services: Optional[PersistenceServices] = None,
     persistence_factory: Optional[Callable[[], PersistenceServices]] = None,
     prediction_service_factory: Optional[Callable[..., Any]] = None,
+    board_provider_factory: Optional[Callable[[], Any]] = None,
     copilot_service_factory: Optional[Callable[[dict[str, Any]], Any]] = None,
     settings: Optional[dict[str, Any]] = None,
 ) -> FastAPI:
@@ -184,6 +202,19 @@ def create_app(
     app.state.services_lock = threading.Lock()
     app.state.pending_analyses = {}
     app.state.pending_lock = threading.Lock()
+    app.state.evidence_store = AnalysisEvidenceStore()
+    app.state.board_provider_factory = board_provider_factory
+    app.state.ai_runs = AiRunManager(
+        provider_factory=lambda: (
+            board_provider_factory()
+            if board_provider_factory is not None
+            else provider_from_env(app.state.settings)
+        )
+    )
+
+    @app.on_event("shutdown")
+    def _shutdown_ai_runs():
+        app.state.ai_runs.shutdown()
 
     def config_for(request: Request) -> dict[str, Any]:
         if request.app.state.settings is None:
@@ -213,6 +244,12 @@ def create_app(
             return factory
         from skin_lesion.app.services import get_prediction_service
         return get_prediction_service
+
+    def ai_provider(request: Request):
+        factory = request.app.state.board_provider_factory
+        if factory is not None:
+            return factory()
+        return provider_from_env(config_for(request))
 
     def copilot_service_for(request: Request):
         cfg = config_for(request)
@@ -348,6 +385,9 @@ def create_app(
                 services.users.revoke_session(token)
             except Exception:
                 pass
+        if user is not None:
+            request.app.state.evidence_store.cancel_owner(user.user_id)
+            request.app.state.ai_runs.cancel_owner(user.user_id)
         response.delete_cookie(name, path="/", secure=secure, httponly=True, samesite="lax")
         return {"ok": True}
 
@@ -420,6 +460,7 @@ def create_app(
         cfg = config_for(request)
         track_id = request.headers.get("x-dermaai-track", "")
         consent = request.headers.get("x-dermaai-save-consent", "false").lower() == "true"
+        ai_consent = request.headers.get("x-dermaai-ai-consent", "false").lower() == "true"
         clinical_note = unquote(request.headers.get("x-dermaai-clinical-note", ""))
         file_name = unquote(request.headers.get("x-dermaai-filename", "upload"))
         content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
@@ -442,7 +483,12 @@ def create_app(
         started = time_module.perf_counter()
         try:
             service = factory(track_id=track_id)
-            result = service.predict(payload)
+            if hasattr(service, "predict_with_evidence"):
+                prediction_evidence = await run_in_threadpool(service.predict_with_evidence, payload)
+                result = prediction_evidence.result
+            else:
+                prediction_evidence = None
+                result = await run_in_threadpool(service.predict, payload)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=503, detail="The selected model bundle is not installed.") from exc
         except QualityGateError as exc:
@@ -458,9 +504,13 @@ def create_app(
         from skin_lesion.inference.ood_gate import DEFAULT_OOD_SIMILARITY_THRESHOLD, check_dermoscopy_domain
 
         rag_index = get_visual_rag_index()
-        query_embedding = getattr(service, "last_embedding", None)
+        query_embedding = getattr(prediction_evidence, "embedding", None)
+        if query_embedding is None:
+            query_embedding = getattr(service, "last_embedding", None)
         if query_embedding is None and request.app.state.prediction_service_factory is None:
-            query_embedding = extract_dinov2_query_embedding(sanitized_image, active_service=service)
+            query_embedding = extract_dinov2_query_embedding(
+                sanitized_image, active_service=service, embedding=query_embedding
+            )
         ood_threshold = float(
             cfg.get("quality_gate", {}).get("ood_similarity_threshold", DEFAULT_OOD_SIMILARITY_THRESHOLD)
         )
@@ -585,21 +635,91 @@ def create_app(
         except Exception:
             visual_rag["reason"] = "Visual reference search failed for this image."
         from skin_lesion.inference.saliency import generate_saliency_report, serialize_saliency_report
-        saliency_report = generate_saliency_report(
+        saliency_report = await run_in_threadpool(
+            generate_saliency_report,
             service=service,
             sanitized_image=sanitized_image,
             predicted_class=result.predicted_class,
             class_probabilities=dict(result.class_probabilities),
             risk_flags=list(result.risk_flags),
         )
-        serialized_saliency = serialize_saliency_report(saliency_report)
-        ensemble_breakdown = _json_value(getattr(service, "last_member_breakdown", None))
+        frame_id = getattr(prediction_evidence, "frame_id", None)
+        saliency_payload = serialize_saliency_report(saliency_report, frame_id=frame_id)
+
+        class_order = tuple(getattr(bundle, "class_order", CLASSES) or CLASSES)
+        assessment = assess_disagreement(
+            getattr(prediction_evidence, "branch_results", {}) or {}, class_order
+        )
+        evidence_id = None
+        if prediction_evidence is not None:
+            stored_now = time_module.monotonic()
+            evidence = AnalysisEvidence(
+                evidence_id=secrets.token_urlsafe(24),
+                user_id=user.user_id,
+                role=user.role,
+                track_id=track_id,
+                created=stored_now,
+                expires_at=stored_now + request.app.state.evidence_store.ttl_seconds,
+                result=result,
+                sanitized_image=sanitized_image,
+                model_image=prediction_evidence.model_image,
+                saliency=saliency_report,
+                saliency_payload=saliency_payload,
+                embedding=prediction_evidence.embedding,
+                branch_results=dict(prediction_evidence.branch_results),
+                member_breakdown=prediction_evidence.member_breakdown,
+                frame_id=frame_id or "",
+                model_version=result.model_version,
+                config_hash=result.config_hash,
+                class_order=class_order,
+                ai_consent=ai_consent,
+                source_bytes=len(payload),
+            )
+            if request.app.state.evidence_store.put(evidence):
+                evidence_id = evidence.evidence_id
+
+        ai_reason = None
+        ai_run = None
+        try:
+            provider = ai_provider(request)
+        except Exception:
+            provider = None
+        configured = bool(provider is not None and getattr(provider, "available", False))
+        if not assessment.eligible:
+            ai_reason = ",".join(assessment.reasons)
+        elif not ai_consent:
+            ai_reason = "consent_required"
+        elif not configured:
+            ai_reason = "provider_unavailable"
+        elif evidence_id is None:
+            ai_reason = "session_evidence_unavailable"
+        else:
+            evidence = request.app.state.evidence_store.get(evidence_id, user.user_id)
+            try:
+                ai_run = request.app.state.ai_runs.start(evidence, kind="board", fingerprint="analyze")
+            except RunUnavailable as exc:
+                ai_reason = exc.code
+            except RunConflict as exc:
+                ai_reason = exc.code
+                if exc.run_id:
+                    existing = request.app.state.ai_runs.get(exc.run_id, user.user_id)
+                    if existing is not None:
+                        ai_run = request.app.state.ai_runs.public(existing)
+            except RunCapacityError as exc:
+                ai_reason = exc.code
+            except Exception:
+                ai_reason = "ai_start_failed"
+
+        ensemble_breakdown = _json_value(
+            getattr(prediction_evidence, "member_breakdown", None)
+            or getattr(service, "last_member_breakdown", None)
+        )
         if analysis_id is not None:
             with request.app.state.pending_lock:
                 entry = request.app.state.pending_analyses.get(analysis_id)
                 if entry is not None:
                     entry["decision_trace"] = _json_value(decision_trace)
-                    entry["saliency"] = serialized_saliency
+                    entry["saliency"] = saliency_payload
                     entry["crop_image"] = saliency_report.crop_image if saliency_report is not None else sanitized_image
                     entry["visual_rag"] = visual_rag
                     entry["ensemble_breakdown"] = ensemble_breakdown
@@ -617,16 +737,185 @@ def create_app(
             },
             "result": _json_value(result),
             "clinical_summary": clinical_summary,
-            "saliency": serialized_saliency,
+            "saliency": saliency_payload,
             "visual_rag": visual_rag,
             "decision_trace": _json_value(decision_trace),
             "latency_ms": elapsed_s * 1000,
             "model_track": track_id,
             "analysis_id": analysis_id,
+            "evidence_id": evidence_id,
             "ensemble_breakdown": ensemble_breakdown,
+            "disagreement": assessment.as_payload(),
+            "ai_assistance": {
+                "configured": configured,
+                "consent": ai_consent,
+                "disagreement": assessment.as_payload(),
+                "run": ai_run,
+                "reason": ai_reason,
+            },
             "saved_case": save_result,
             "copilot_meta": copilot_meta(request),
         }
+
+    @app.post("/api/analyses/{evidence_id}/board", status_code=202)
+    def start_board(evidence_id: str, request: Request):
+        user = current_user(request)
+        evidence = request.app.state.evidence_store.get(evidence_id, user.user_id)
+        if evidence is None:
+            raise HTTPException(status_code=404, detail="This analysis session is no longer available.")
+        if request.headers.get("x-dermaai-ai-consent", "false").lower() != "true":
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "ai_consent_required", "message": "Explicit consent is required before sending this analysis's evidence to the AI provider."},
+            )
+        evidence.ai_consent = True
+        fingerprint = request.headers.get("idempotency-key", "")[:200]
+        try:
+            run = request.app.state.ai_runs.start(evidence, kind="board", fingerprint=fingerprint)
+        except RunUnavailable as exc:
+            status = 503 if exc.code == "provider_unavailable" else 409
+            raise HTTPException(status_code=status, detail={"code": exc.code, "message": "The disagreement board could not be started."}) from exc
+        except RunConflict as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": exc.code, "run_id": exc.run_id, "message": "An AI run is already active for this analysis."},
+            ) from exc
+        except RunCapacityError as exc:
+            raise HTTPException(status_code=429, detail={"code": exc.code, "message": "AI assistance is temporarily at capacity."}) from exc
+        assessment = assess_disagreement(evidence.branch_results, evidence.class_order)
+        return {"run": run, "disagreement": assessment.as_payload()}
+
+    @app.post("/api/analyses/{evidence_id}/regions")
+    def region_assist(evidence_id: str, payload: RegionRequest, request: Request):
+        user = current_user(request)
+        evidence = request.app.state.evidence_store.get(evidence_id, user.user_id)
+        if evidence is None:
+            raise HTTPException(status_code=404, detail="This analysis session is no longer available.")
+        from skin_lesion.inference.saliency import compute_roi_statistics
+
+        if evidence.saliency is None:
+            raise HTTPException(status_code=409, detail={"code": "saliency_unavailable", "message": "This analysis has no attribution map for region statistics."})
+        try:
+            stats = compute_roi_statistics(
+                evidence.saliency, payload.class_key, payload.branch, payload.x0, payload.y0, payload.x1, payload.y1
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        stats["frame_id"] = evidence.frame_id
+        stats["note"] = "Activation statistics describe attribution, not probability, risk, or diagnosis."
+
+        if request.headers.get("x-dermaai-ai-consent", "false").lower() != "true":
+            return {"region": stats, "run": None, "reason": "consent_required"}
+        evidence.ai_consent = True
+        try:
+            provider = ai_provider(request)
+        except Exception:
+            provider = None
+        if provider is None or not getattr(provider, "available", False):
+            return {"region": stats, "run": None, "reason": "provider_unavailable"}
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                {
+                    "class_key": payload.class_key,
+                    "branch": payload.branch,
+                    "rect": [payload.x0, payload.y0, payload.x1, payload.y1],
+                    "question": payload.question.strip(),
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+            + request.headers.get("idempotency-key", "").encode("utf-8")
+        ).hexdigest()[:40]
+        try:
+            run = request.app.state.ai_runs.start(
+                evidence,
+                kind="region",
+                question=payload.question,
+                fingerprint=fingerprint,
+                context={"region_stats": stats},
+            )
+        except RunUnavailable as exc:
+            status = 503 if exc.code == "provider_unavailable" else 409
+            raise HTTPException(status_code=status, detail={"code": exc.code, "message": "The region copilot could not be started."}) from exc
+        except RunConflict as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": exc.code, "run_id": exc.run_id, "message": "An AI run is already active for this analysis."},
+            ) from exc
+        except RunCapacityError as exc:
+            raise HTTPException(status_code=429, detail={"code": exc.code, "message": "AI assistance is temporarily at capacity."}) from exc
+        return {"region": stats, "run": run, "reason": None}
+
+    @app.get("/api/ai-runs/{run_id}")
+    def ai_run_status(run_id: str, request: Request):
+        user = current_user(request)
+        run = request.app.state.ai_runs.get(run_id, user.user_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="AI run not found.")
+        return {"run": request.app.state.ai_runs.public(run)}
+
+    @app.get("/api/ai-runs/{run_id}/events")
+    async def ai_run_events(run_id: str, request: Request):
+        user = current_user(request)
+        manager = request.app.state.ai_runs
+        run = manager.get(run_id, user.user_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="AI run not found.")
+        cursor_header = request.headers.get("last-event-id") or request.query_params.get("cursor")
+        try:
+            cursor = int(cursor_header) if cursor_header not in (None, "") else None
+        except (TypeError, ValueError):
+            cursor = None
+
+        async def event_stream():
+            current = cursor
+            snapshot = manager.events_since(run_id, user.user_id, current)
+            if snapshot is None:
+                return
+            yield f"event: state\ndata: {json.dumps(snapshot['run'], separators=(',', ':'))}\n\n"
+            last_write = time_module.monotonic()
+            while True:
+                if await request.is_disconnected():
+                    return
+                batch = manager.events_since(run_id, user.user_id, current)
+                if batch is None:
+                    return
+                if batch["reset"]:
+                    yield f"event: reset\ndata: {json.dumps(batch['run'], separators=(',', ':'))}\n\n"
+                    batch = manager.events_since(run_id, user.user_id, None)
+                    if batch is None:
+                        return
+                for event in batch["events"]:
+                    yield (
+                        f"id: {event['id']}\nevent: {event['event']}\n"
+                        f"data: {json.dumps(event['data'], separators=(',', ':'))}\n\n"
+                    )
+                    current = event["id"]
+                    last_write = time_module.monotonic()
+                terminal = batch["run"]["status"] in {"completed", "failed", "cancelled", "expired"}
+                if terminal and (current is None or current >= batch["cursor"]):
+                    return
+                if time_module.monotonic() - last_write > 10:
+                    yield ": heartbeat\n\n"
+                    last_write = time_module.monotonic()
+                await asyncio.sleep(0.5)
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-store",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.delete("/api/ai-runs/{run_id}")
+    def cancel_ai_run(run_id: str, request: Request):
+        user = current_user(request)
+        run = request.app.state.ai_runs.cancel(run_id, user.user_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="AI run not found.")
+        return {"run": run}
 
     @app.post("/api/predictions/compare")
     async def compare_models(request: Request):
