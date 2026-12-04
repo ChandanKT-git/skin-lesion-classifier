@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 from dataclasses import dataclass
 import io
 import math
@@ -78,6 +79,33 @@ def _unnormalize_tensor_to_pil(
     std_arr = np.asarray(std, dtype=np.float32).reshape(1, 1, 3)
     rgb = np.clip((arr * std_arr + mean_arr) * 255.0, 0.0, 255.0).astype(np.uint8)
     return Image.fromarray(rgb, mode="RGB")
+
+
+def _preprocessor_signature(service: Any) -> Optional[Tuple[Any, ...]]:
+    """Returns the preprocessing fields that determine whether two branches share a frame."""
+    prep = getattr(service, "preprocessor", None)
+    if prep is None:
+        return None
+    return (
+        getattr(prep, "input_size", None),
+        getattr(prep, "resize_shortest_edge", None),
+        tuple(getattr(prep, "mean", ()) or ()),
+        tuple(getattr(prep, "std", ()) or ()),
+        bool(getattr(prep, "hair_removal", False)),
+        bool(getattr(prep, "vignette_crop", False)),
+    )
+
+
+@contextlib.contextmanager
+def _model_locks(services: Sequence[Any]):
+    locks = sorted({service.model_lock for service in services if hasattr(service, "model_lock")}, key=id)
+    for lock in locks:
+        lock.acquire()
+    try:
+        yield
+    finally:
+        for lock in reversed(locks):
+            lock.release()
 
 
 def _compute_spatial_metrics(
@@ -283,15 +311,20 @@ def generate_saliency_report(
         if is_ensemble:
             vit_srv = service.vit_service
             cnn_srv = service.cnn_service
+            if _preprocessor_signature(vit_srv) != _preprocessor_signature(cnn_srv):
+                return None
             vit_tensor = vit_srv.preprocessor.inference_transform(sanitized_image).unsqueeze(0).to(vit_srv.device)
             cnn_tensor = cnn_srv.preprocessor.inference_transform(sanitized_image).unsqueeze(0).to(cnn_srv.device)
+            if tuple(vit_tensor.shape[-2:]) != tuple(cnn_tensor.shape[-2:]):
+                return None
             crop_image = _unnormalize_tensor_to_pil(
                 vit_tensor,
                 mean=getattr(vit_srv.preprocessor, "mean", (0.485, 0.456, 0.406)),
                 std=getattr(vit_srv.preprocessor, "std", (0.229, 0.224, 0.225)),
             )
-            vit_grids = compute_dinov2_gradcam_grids(vit_srv.model, vit_tensor, target_indices)
-            cnn_grids = compute_convnext_gradcam_grids(cnn_srv.model, cnn_tensor, target_indices)
+            with _model_locks((vit_srv, cnn_srv)):
+                vit_grids = compute_dinov2_gradcam_grids(vit_srv.model, vit_tensor, target_indices)
+                cnn_grids = compute_convnext_gradcam_grids(cnn_srv.model, cnn_tensor, target_indices)
             w_vit = float(getattr(bundle, "vit_weight", 0.50))
             w_cnn = float(getattr(bundle, "cnn_weight", 0.50))
             out_size = crop_image.width
@@ -351,7 +384,8 @@ def generate_saliency_report(
         is_cnn = "convnext" in backbone_name or hasattr(getattr(model, "backbone", None), "features")
 
         if is_cnn:
-            cnn_grids = compute_convnext_gradcam_grids(model, tensor, target_indices)
+            with _model_locks((service,)):
+                cnn_grids = compute_convnext_gradcam_grids(model, tensor, target_indices)
             maps = []
             for cls_name, cls_idx, role_label in target_specs:
                 c_grid = cnn_grids[cls_idx]
@@ -385,7 +419,8 @@ def generate_saliency_report(
                 secondary=maps[1] if len(maps) > 1 else None,
             )
 
-        vit_grids = compute_dinov2_gradcam_grids(model, tensor, target_indices)
+        with _model_locks((service,)):
+            vit_grids = compute_dinov2_gradcam_grids(model, tensor, target_indices)
         maps = []
         for cls_name, cls_idx, role_label in target_specs:
             v_grid = vit_grids[cls_idx]
@@ -462,32 +497,122 @@ def image_to_data_url(image: Image.Image) -> str:
     return f"data:image/png;base64,{encoded}"
 
 
-def serialize_saliency_report(report: Optional[SaliencyReport]) -> Dict[str, Any]:
-    """Serializes a SaliencyReport (including base64 PNG overlays) for FastAPI JSON responses."""
+def render_heatmap_layer(heatmap: np.ndarray, size: Optional[int] = None) -> Image.Image:
+    """Renders a standalone RGBA turbo layer whose alpha encodes activation strength."""
+    normed = _normalize_map(heatmap)
+    if size is not None and normed.shape[:2] != (size, size):
+        normed = _normalize_map(cv2.resize(normed, (size, size), interpolation=cv2.INTER_CUBIC))
+    heat_u8 = np.clip(normed * 255.0, 0.0, 255.0).astype(np.uint8)
+    color_rgb = cv2.cvtColor(cv2.applyColorMap(heat_u8, cv2.COLORMAP_TURBO), cv2.COLOR_BGR2RGB)
+    rgba = np.dstack([color_rgb, heat_u8])
+    return Image.fromarray(rgba, mode="RGBA")
+
+
+ROI_BRANCHES = ("fused", "vit", "cnn")
+
+
+def compute_roi_statistics(
+    report: Optional[SaliencyReport],
+    class_key: str,
+    branch: str,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+) -> Dict[str, Any]:
+    """Computes attribution statistics for a normalized rectangle inside the exact model frame."""
+    if report is None:
+        raise ValueError("Spatial attribution is unavailable for this analysis.")
+    if class_key not in ("primary", "secondary"):
+        raise ValueError("class_key must be 'primary' or 'secondary'.")
+    if branch not in ROI_BRANCHES:
+        raise ValueError(f"branch must be one of {list(ROI_BRANCHES)}.")
+    bounds = (x0, y0, x1, y1)
+    if not all(isinstance(value, (int, float)) and math.isfinite(float(value)) for value in bounds):
+        raise ValueError("Region coordinates must be finite numbers.")
+    x0, y0, x1, y1 = (float(value) for value in bounds)
+    if not (0.0 <= x0 < x1 <= 1.0 and 0.0 <= y0 < y1 <= 1.0):
+        raise ValueError("Region coordinates must satisfy 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1.")
+
+    cmap = report.secondary if class_key == "secondary" else report.primary
+    if cmap is None:
+        raise ValueError("The requested class has no attribution map.")
+    heat = {"fused": cmap.fused_heatmap, "vit": cmap.vit_heatmap, "cnn": cmap.cnn_heatmap}[branch]
+    if heat is None:
+        raise ValueError("This branch has no attribution map for the selected class.")
+
+    width, height = report.crop_image.size
+    heat = np.asarray(heat, dtype=np.float32)
+    if heat.shape[:2] != (height, width):
+        heat = cv2.resize(heat, (width, height), interpolation=cv2.INTER_CUBIC)
+    px0 = max(0, min(width - 1, int(math.floor(x0 * width))))
+    px1 = max(px0 + 1, min(width, int(math.ceil(x1 * width))))
+    py0 = max(0, min(height - 1, int(math.floor(y0 * height))))
+    py1 = max(py0 + 1, min(height, int(math.ceil(y1 * height))))
+    if px1 - px0 < 8 or py1 - py0 < 8:
+        raise ValueError("Select a region of at least 8 by 8 pixels.")
+
+    region = heat[py0:py1, px0:px1]
+    total = float(heat.sum())
+    mass = float(region.sum()) / total if total > 1e-8 else 0.0
+    return {
+        "class_key": class_key,
+        "class": cmap.target_class,
+        "branch": branch,
+        "rect": {"x0": round(x0, 6), "y0": round(y0, 6), "x1": round(x1, 6), "y1": round(y1, 6)},
+        "pixel_rect": {"x0": px0, "y0": py0, "x1": px1, "y1": py1},
+        "frame": {"width": width, "height": height},
+        "mean_activation": round(float(region.mean()), 4),
+        "max_activation": round(float(region.max()), 4),
+        "activation_mass": round(max(0.0, min(1.0, mass)), 4),
+        "area_ratio": round(float(region.size) / float(width * height), 4),
+    }
+
+
+def _serialize_class_map(cmap: ClassSaliencyMap, report: SaliencyReport) -> Dict[str, Any]:
+    size = report.crop_image.width
+    payload: Dict[str, Any] = {
+        "target_class": cmap.target_class,
+        "target_index": cmap.target_index,
+        "target_probability": cmap.target_probability,
+        "role_label": cmap.role_label,
+        "focus_area_ratio": cmap.focus_area_ratio,
+        "peak_xy": {"x": cmap.peak_xy[0], "y": cmap.peak_xy[1]},
+        "spatial_cosine_similarity": cmap.spatial_cosine_similarity,
+        "hotspot_iou": cmap.hotspot_iou,
+        "fused_overlay_url": image_to_data_url(render_heatmap_overlay(report.crop_image, cmap.fused_heatmap)),
+        "fused_heatmap_url": image_to_data_url(render_heatmap_layer(cmap.fused_heatmap, size)),
+        "vit_heatmap_url": (
+            image_to_data_url(render_heatmap_layer(cmap.vit_heatmap, size))
+            if cmap.vit_heatmap is not None
+            else None
+        ),
+        "cnn_heatmap_url": (
+            image_to_data_url(render_heatmap_layer(cmap.cnn_heatmap, size))
+            if cmap.cnn_heatmap is not None
+            else None
+        ),
+    }
+    payload["vit_overlay_url"] = (
+        image_to_data_url(render_heatmap_overlay(report.crop_image, cmap.vit_heatmap))
+        if cmap.vit_heatmap is not None
+        else None
+    )
+    payload["cnn_overlay_url"] = (
+        image_to_data_url(render_heatmap_overlay(report.crop_image, cmap.cnn_heatmap))
+        if cmap.cnn_heatmap is not None
+        else None
+    )
+    return payload
+
+
+def serialize_saliency_report(
+    report: Optional[SaliencyReport],
+    frame_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Serializes a SaliencyReport (base64 overlays + independent RGBA layers) for JSON responses."""
     if report is None:
         return {"available": False, "reason": "Grad-CAM spatial attribution is unavailable for this model."}
-
-    def _serialize_class_map(cmap: ClassSaliencyMap) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {
-            "target_class": cmap.target_class,
-            "target_index": cmap.target_index,
-            "target_probability": cmap.target_probability,
-            "role_label": cmap.role_label,
-            "focus_area_ratio": cmap.focus_area_ratio,
-            "peak_xy": {"x": cmap.peak_xy[0], "y": cmap.peak_xy[1]},
-            "spatial_cosine_similarity": cmap.spatial_cosine_similarity,
-            "hotspot_iou": cmap.hotspot_iou,
-            "fused_overlay_url": image_to_data_url(render_heatmap_overlay(report.crop_image, cmap.fused_heatmap)),
-        }
-        if cmap.vit_heatmap is not None:
-            payload["vit_overlay_url"] = image_to_data_url(render_heatmap_overlay(report.crop_image, cmap.vit_heatmap))
-        else:
-            payload["vit_overlay_url"] = None
-        if cmap.cnn_heatmap is not None:
-            payload["cnn_overlay_url"] = image_to_data_url(render_heatmap_overlay(report.crop_image, cmap.cnn_heatmap))
-        else:
-            payload["cnn_overlay_url"] = None
-        return payload
 
     return {
         "available": True,
@@ -495,7 +620,12 @@ def serialize_saliency_report(report: Optional[SaliencyReport]) -> Dict[str, Any
         "is_ensemble": report.is_ensemble,
         "vit_grid_size": list(report.vit_grid_size) if report.vit_grid_size else None,
         "cnn_grid_size": list(report.cnn_grid_size) if report.cnn_grid_size else None,
+        "frame": {
+            "id": frame_id,
+            "width": report.crop_image.width,
+            "height": report.crop_image.height,
+        },
         "crop_image_url": image_to_data_url(report.crop_image),
-        "primary": _serialize_class_map(report.primary),
-        "secondary": _serialize_class_map(report.secondary) if report.secondary is not None else None,
+        "primary": _serialize_class_map(report.primary, report),
+        "secondary": _serialize_class_map(report.secondary, report) if report.secondary is not None else None,
     }

@@ -1,8 +1,12 @@
 """End-to-end inference prediction service coordinating quality gate, preprocessor, model, calibration, and policy."""
 
+import hashlib
 import io
+import json
+import threading
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Sequence, Union
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 import numpy as np
 from PIL import Image
@@ -16,6 +20,21 @@ from skin_lesion.model.bundle import ModelBundle
 from skin_lesion.training.calibration import TemperatureScaler
 
 ImageInput = Union[bytes, bytearray, Image.Image, str, Path]
+
+
+@dataclass(frozen=True)
+class PredictionEvidence:
+    """Request-local snapshot of one inference, safe to retain without shared mutable state."""
+
+    result: PredictionResult
+    sanitized_image: Image.Image
+    model_image: Optional[Image.Image]
+    embedding: Optional[np.ndarray]
+    branch_results: Dict[str, PredictionResult] = field(default_factory=dict)
+    member_breakdown: Optional[Dict[str, Any]] = None
+    frame_id: str = ""
+    preprocessing: Dict[str, Any] = field(default_factory=dict)
+    geometry_matched: bool = True
 
 
 class PredictionService:
@@ -52,6 +71,7 @@ class PredictionService:
         self.scaler = TemperatureScaler(temperature=self.model_bundle.temperature)
         self.decision_policy = DecisionPolicy()
         self.last_embedding: Optional[np.ndarray] = None
+        self.model_lock = threading.RLock()
 
     def _resolve_image_bytes(self, image_input: ImageInput) -> bytes:
         """Converts supported image inputs into standard byte buffer."""
@@ -71,25 +91,32 @@ class PredictionService:
             return bio.getvalue()
         raise TypeError(f"Unsupported image input type: {type(image_input)}")
 
+    def preprocessing_signature(self) -> Dict[str, Any]:
+        """Returns the preprocessing fields that determine model-frame alignment."""
+        prep = self.preprocessor
+        return {
+            "input_size": getattr(prep, "input_size", None),
+            "resize_shortest_edge": getattr(prep, "resize_shortest_edge", None),
+            "mean": list(getattr(prep, "mean", ()) or ()),
+            "std": list(getattr(prep, "std", ()) or ()),
+            "hair_removal": bool(getattr(prep, "hair_removal", False)),
+            "vignette_crop": bool(getattr(prep, "vignette_crop", False)),
+        }
+
     def predict(
         self,
         image_input: ImageInput,
         bypass_quality_gate: bool = False,
     ) -> PredictionResult:
-        """Executes the full inference pipeline for a single image.
+        """Executes the full inference pipeline for a single image."""
+        return self.predict_with_evidence(image_input, bypass_quality_gate=bypass_quality_gate).result
 
-        Args:
-            image_input: Raw image bytes, PIL Image, or file path.
-            bypass_quality_gate: If True, bypasses blur and dimension rejection (for tests).
-
-        Returns:
-            Structured PredictionResult containing calibrated probabilities, predicted class,
-            confidence, risk flags, and quality gate telemetry.
-
-        Raises:
-            QualityGateError: When image fails format, resolution, or blur checks.
-            InferenceError: When non-finite logits or probabilities occur during scoring.
-        """
+    def predict_with_evidence(
+        self,
+        image_input: ImageInput,
+        bypass_quality_gate: bool = False,
+    ) -> PredictionEvidence:
+        """Runs inference and returns request-local evidence alongside the unchanged result."""
         image_bytes = self._resolve_image_bytes(image_input)
 
         # 1. Quality Gate validation
@@ -112,15 +139,25 @@ class PredictionService:
         tensor = self.preprocessor.inference_transform(sanitized_image)
         tensor = tensor.unsqueeze(0).to(self.device)
 
-        # 3. Model forward pass (extract pre-head embedding when supported so Visual RAG uses zero extra forward passes)
-        with torch.no_grad():
-            if hasattr(self.model, "extract_features") and hasattr(self.model, "head") and self.model.head is not None:
-                features = self.model.extract_features(tensor)
-                self.last_embedding = features.detach().squeeze(0).cpu().numpy().astype(np.float32)
-                logits = self.model.head(features)
-            else:
-                self.last_embedding = None
-                logits = self.model(tensor)
+        # 3. Model forward pass under the shared-model lock, capturing evidence locally.
+        with self.model_lock:
+            with torch.no_grad():
+                if hasattr(self.model, "extract_features") and hasattr(self.model, "head") and self.model.head is not None:
+                    features = self.model.extract_features(tensor)
+                    embedding = features.detach().squeeze(0).cpu().numpy().astype(np.float32)
+                    logits = self.model.head(features)
+                else:
+                    embedding = None
+                    logits = self.model(tensor)
+            self.last_embedding = embedding
+
+            from skin_lesion.inference.saliency import _unnormalize_tensor_to_pil
+
+            model_image = _unnormalize_tensor_to_pil(
+                tensor,
+                mean=getattr(self.preprocessor, "mean", (0.485, 0.456, 0.406)),
+                std=getattr(self.preprocessor, "std", (0.229, 0.224, 0.225)),
+            )
 
         if logits.dim() != 2 or logits.size(0) != 1 or logits.size(1) != len(self.model_bundle.class_order):
             raise InferenceError(
@@ -138,7 +175,7 @@ class PredictionService:
             raise InferenceError("Non-finite (NaN or Inf) probabilities detected post-calibration.")
 
         # 5. Decision Policy
-        return self.decision_policy.apply_decision_logic(
+        result = self.decision_policy.apply_decision_logic(
             probs=probs,
             global_thresh=self.model_bundle.global_confidence_threshold,
             risk_thresh=self.model_bundle.high_risk_thresholds,
@@ -147,6 +184,22 @@ class PredictionService:
             config_hash=self.model_bundle.config_hash,
             quality_gate_passed=quality_passed,
             blur_score=blur_score,
+        )
+
+        preprocessing = self.preprocessing_signature()
+        digest = hashlib.sha256()
+        digest.update(sanitized_image.tobytes())
+        digest.update(
+            f"|{sanitized_image.width}x{sanitized_image.height}|{self.model_bundle.model_version}|"
+            f"{json.dumps(preprocessing, sort_keys=True, default=str)}".encode("utf-8")
+        )
+        return PredictionEvidence(
+            result=result,
+            sanitized_image=sanitized_image,
+            model_image=model_image,
+            embedding=embedding,
+            frame_id=digest.hexdigest()[:24],
+            preprocessing=preprocessing,
         )
 
     def predict_batch(

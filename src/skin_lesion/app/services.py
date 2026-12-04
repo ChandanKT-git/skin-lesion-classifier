@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import contextlib
 import json
 import math
 import os
@@ -13,6 +14,7 @@ import streamlit as st
 from skin_lesion.config.manager import ConfigManager
 from skin_lesion.dataclasses import PredictionResult, Role
 from skin_lesion.inference.decision_policy import DecisionPolicy
+from skin_lesion.inference.prediction_service import PredictionEvidence
 from skin_lesion.inference.quality_gate import QualityGate
 from skin_lesion.persistence.history import PersistenceServices, build_persistence
 
@@ -296,45 +298,92 @@ class EnsemblePredictionService:
             js += 0.5 * p * math.log2(p / m) + 0.5 * q * math.log2(q / m)
         return max(0.0, float(js))
 
-    def predict(self, image_input: Any, bypass_quality_gate: bool = False) -> PredictionResult:
-        vit_res = self.vit_service.predict(image_input, bypass_quality_gate=bypass_quality_gate)
-        cnn_res = self.cnn_service.predict(image_input, bypass_quality_gate=True)
-        self.last_embedding = getattr(self.vit_service, "last_embedding", None)
-
-        w_vit = float(self.model_bundle.vit_weight)
-        w_cnn = float(self.model_bundle.cnn_weight)
-        fused_probs: Dict[str, float] = {}
-        for cls in self.model_bundle.class_order:
-            p_v = float(vit_res.class_probabilities.get(cls, 0.0))
-            p_c = float(cnn_res.class_probabilities.get(cls, 0.0))
-            fused_probs[cls] = w_vit * p_v + w_cnn * p_c
-
-        js_div = self._js_divergence(vit_res.class_probabilities, cnn_res.class_probabilities)
-        self.last_member_breakdown = {
-            "vit_track": "DINOv2-LoRA (ViT-S/14, r=8)",
-            "cnn_track": "ConvNeXt-Tiny (7×7 Depthwise CNN)",
-            "vit_weight": w_vit,
-            "cnn_weight": w_cnn,
-            "vit_predicted_class": vit_res.predicted_class,
-            "vit_confidence": vit_res.confidence,
-            "vit_probabilities": dict(vit_res.class_probabilities),
-            "cnn_predicted_class": cnn_res.predicted_class,
-            "cnn_confidence": cnn_res.confidence,
-            "cnn_probabilities": dict(cnn_res.class_probabilities),
-            "top1_agreement": vit_res.predicted_class == cnn_res.predicted_class,
-            "js_divergence_bits": js_div,
-        }
-
-        return self.decision_policy.apply_decision_logic(
-            probs=fused_probs,
-            global_thresh=self.model_bundle.global_confidence_threshold,
-            risk_thresh=self.model_bundle.high_risk_thresholds,
-            class_order=self.model_bundle.class_order,
-            model_version=self.model_bundle.model_version,
-            config_hash=self.model_bundle.config_hash,
-            quality_gate_passed=vit_res.quality_gate_passed,
-            blur_score=vit_res.blur_score,
+    @contextlib.contextmanager
+    def _ensemble_model_lock(self):
+        """Acquires both shared constituent-model locks in a stable order."""
+        locks = sorted(
+            {
+                service.model_lock
+                for service in (self.vit_service, self.cnn_service)
+                if hasattr(service, "model_lock")
+            },
+            key=id,
         )
+        for lock in locks:
+            lock.acquire()
+        try:
+            yield
+        finally:
+            for lock in reversed(locks):
+                lock.release()
+
+    def predict(self, image_input: Any, bypass_quality_gate: bool = False) -> PredictionResult:
+        return self.predict_with_evidence(image_input, bypass_quality_gate=bypass_quality_gate).result
+
+    def predict_with_evidence(self, image_input: Any, bypass_quality_gate: bool = False) -> PredictionEvidence:
+        with self._ensemble_model_lock():
+            vit_ev = self.vit_service.predict_with_evidence(
+                image_input, bypass_quality_gate=bypass_quality_gate
+            )
+            cnn_ev = self.cnn_service.predict_with_evidence(image_input, bypass_quality_gate=True)
+            vit_res = vit_ev.result
+            cnn_res = cnn_ev.result
+
+            w_vit = float(self.model_bundle.vit_weight)
+            w_cnn = float(self.model_bundle.cnn_weight)
+            fused_probs: Dict[str, float] = {}
+            for cls in self.model_bundle.class_order:
+                p_v = float(vit_res.class_probabilities.get(cls, 0.0))
+                p_c = float(cnn_res.class_probabilities.get(cls, 0.0))
+                fused_probs[cls] = w_vit * p_v + w_cnn * p_c
+
+            js_div = self._js_divergence(vit_res.class_probabilities, cnn_res.class_probabilities)
+            breakdown = {
+                "vit_track": "DINOv2-LoRA (ViT-S/14, r=8)",
+                "cnn_track": "ConvNeXt-Tiny (7×7 Depthwise CNN)",
+                "vit_weight": w_vit,
+                "cnn_weight": w_cnn,
+                "vit_predicted_class": vit_res.predicted_class,
+                "vit_confidence": vit_res.confidence,
+                "vit_probabilities": dict(vit_res.class_probabilities),
+                "cnn_predicted_class": cnn_res.predicted_class,
+                "cnn_confidence": cnn_res.confidence,
+                "cnn_probabilities": dict(cnn_res.class_probabilities),
+                "top1_agreement": vit_res.predicted_class == cnn_res.predicted_class,
+                "js_divergence_bits": js_div,
+            }
+            self.last_member_breakdown = breakdown
+            self.last_embedding = vit_ev.embedding
+
+            result = self.decision_policy.apply_decision_logic(
+                probs=fused_probs,
+                global_thresh=self.model_bundle.global_confidence_threshold,
+                risk_thresh=self.model_bundle.high_risk_thresholds,
+                class_order=self.model_bundle.class_order,
+                model_version=self.model_bundle.model_version,
+                config_hash=self.model_bundle.config_hash,
+                quality_gate_passed=vit_res.quality_gate_passed,
+                blur_score=vit_res.blur_score,
+            )
+
+            geometry_matched = (
+                vit_ev.preprocessing == cnn_ev.preprocessing
+                and vit_ev.model_image is not None
+                and cnn_ev.model_image is not None
+                and vit_ev.model_image.size == cnn_ev.model_image.size
+            )
+            frame_id = f"{vit_ev.frame_id}:{cnn_ev.frame_id}"
+            return PredictionEvidence(
+                result=result,
+                sanitized_image=vit_ev.sanitized_image,
+                model_image=vit_ev.model_image if geometry_matched else None,
+                embedding=vit_ev.embedding,
+                branch_results={"vit": vit_res, "cnn": cnn_res},
+                member_breakdown=breakdown,
+                frame_id=frame_id,
+                preprocessing=vit_ev.preprocessing,
+                geometry_matched=geometry_matched,
+            )
 
 
 def _build_quality_gate(cfg: Dict[str, Any]) -> QualityGate:
@@ -524,9 +573,9 @@ def get_visual_rag_index():
         return None
 
 
-def extract_dinov2_query_embedding(image: Any, active_service: Any = None):
-    """Returns a 384-d DINOv2 query vector from ``active_service.last_embedding`` or via the cached LoRA/baseline service."""
-    emb = getattr(active_service, "last_embedding", None)
+def extract_dinov2_query_embedding(image: Any, active_service: Any = None, embedding: Any = None):
+    """Returns a 384-d DINOv2 query vector from supplied evidence, ``last_embedding``, or a cached fallback service."""
+    emb = embedding if embedding is not None else getattr(active_service, "last_embedding", None)
     if emb is not None and len(emb) == 384:
         return emb
     for fallback_track in ("lora", "baseline"):
