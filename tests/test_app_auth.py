@@ -241,7 +241,9 @@ def test_model_track_catalog_and_ensemble_prediction_service():
         load_all_track_evaluations,
         load_evaluation_report,
     )
+    from PIL import Image
     from skin_lesion.dataclasses import PredictionResult
+    from skin_lesion.inference.prediction_service import PredictionEvidence
     from skin_lesion.inference.quality_gate import QualityGate
 
     # Doctor sees curated 2 tracks; ML Reviewer sees all 4 tracks
@@ -260,35 +262,49 @@ def test_model_track_catalog_and_ensemble_prediction_service():
     vit_probs = {"akiec": 0.02, "bcc": 0.04, "bkl": 0.04, "df": 0.02, "mel": 0.56, "nv": 0.30, "vasc": 0.02}
     cnn_probs = {"akiec": 0.02, "bcc": 0.04, "bkl": 0.04, "df": 0.02, "mel": 0.28, "nv": 0.58, "vasc": 0.02}
 
+    vit_result = PredictionResult(
+        predicted_class="mel",
+        confidence=0.56,
+        class_probabilities=vit_probs,
+        is_inconclusive=False,
+        risk_flags=["mel"],
+        model_version="0.1.0-lora",
+        config_hash="vit_hash",
+        quality_gate_passed=True,
+        blur_score=48.0,
+    )
+    cnn_result = PredictionResult(
+        predicted_class="nv",
+        confidence=0.58,
+        class_probabilities=cnn_probs,
+        is_inconclusive=False,
+        risk_flags=["mel"],
+        model_version="0.1.0-convnext",
+        config_hash="cnn_hash",
+        quality_gate_passed=True,
+        blur_score=48.0,
+    )
+
+    def _evidence(result):
+        return PredictionEvidence(
+            result=result,
+            sanitized_image=Image.new("RGB", (8, 8), "white"),
+            model_image=None,
+            embedding=None,
+            frame_id="test-frame",
+        )
+
     vit_service = SimpleNamespace(
         quality_gate=QualityGate(),
         device="cpu",
-        predict=lambda img, bypass_quality_gate=False: PredictionResult(
-            predicted_class="mel",
-            confidence=0.56,
-            class_probabilities=vit_probs,
-            is_inconclusive=False,
-            risk_flags=["mel"],
-            model_version="0.1.0-lora",
-            config_hash="vit_hash",
-            quality_gate_passed=True,
-            blur_score=48.0,
-        ),
+        predict=lambda img, bypass_quality_gate=False: vit_result,
+        predict_with_evidence=lambda img, bypass_quality_gate=False: _evidence(vit_result),
     )
     cnn_service = SimpleNamespace(
         quality_gate=QualityGate(),
         device="cpu",
-        predict=lambda img, bypass_quality_gate=False: PredictionResult(
-            predicted_class="nv",
-            confidence=0.58,
-            class_probabilities=cnn_probs,
-            is_inconclusive=False,
-            risk_flags=["mel"],
-            model_version="0.1.0-convnext",
-            config_hash="cnn_hash",
-            quality_gate_passed=True,
-            blur_score=48.0,
-        ),
+        predict=lambda img, bypass_quality_gate=False: cnn_result,
+        predict_with_evidence=lambda img, bypass_quality_gate=False: _evidence(cnn_result),
     )
     ens_bundle = EnsembleBundleMetadata(
         model_version="0.1.0-ensemble",

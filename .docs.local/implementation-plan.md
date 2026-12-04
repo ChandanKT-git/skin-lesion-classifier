@@ -1,8 +1,13 @@
 # Skin Lesion Classifier — DINOv2 Implementation Plan (Revised)
 
-**Document Version:** 1.7.0 (Adds Phase 12: OOD Dermoscopy Domain Gate, Phase 13: Docker/Vultr Deployment & Polish, plus Audit & Improvement Roadmap)  
-**Audit Date:** 2026-12-04 (Phases 0–8 audited 2026-11-24 at `49e0c35`; Phase 9 completed 2026-11-28; Phase 10–11 audited 2026-11-30 at `33ba653`; Phases 12–13 audited 2026-12-04 at `a17a07f`)  
-**Git Revision:** `a17a07f` (`main`)  
+**Document Version:** 1.8.0 (Source-verified `plan.md` feature audit, completion boundaries, and prioritized next steps)
+
+**Audit Date:** 2026-12-04 (Current roadmap audit at `7d314ed`; historical Phases 0–8 audited at `49e0c35`, Phase 9 completed 2026-11-28, Phases 10–11 audited at `33ba653`, and Phases 12–13 audited at `a17a07f`)
+
+**Git Revision:** `7d314ed` (`main`)
+
+**Scope:** This existing, tracked document is the implementation checklist referred to as `implementation_plan.md`. Section 6 maps all six proposals in root `plan.md` to current source. Historical phase completion is not completion of that new roadmap.
+
 **Primary Backbone:** Pretrained DINOv2 Vision Transformer (`dinov2_vits14`, 384-dim, 14×14 patch size) + 7-class linear head  
 **Extended Backbones & Ensembles:** DINOv2-LoRA (`r=8, alpha=16`), ConvNeXt-Tiny (Stage 3 + Head fine-tuned), ViT + CNN Late Fusion Ensemble  
 **Dataset:** HAM10000 (10,015 dermatoscopic images, 7 classes)  
@@ -547,12 +552,12 @@ flowchart TD
 
 ### Phase 10: Visual RAG Atlas & Persona-Tailored Nearest-Neighbor Retrieval (Complete)
 
-**Goal:** Pair every prediction with an instant, transparent **Visual RAG (Retrieval-Augmented Generation / Reference Atlas)** lookup over 384-dimensional L2-normalized **DINOv2-LoRA** embeddings (`DINOv2Classifier.extract_features`), strictly deduplicated by `lesion_id` and tailored to each persona.
+**Goal:** Provide a transparent **Visual Reference Atlas** lookup over 384-dimensional L2-normalized **DINOv2-LoRA** embeddings (`DINOv2Classifier.extract_features`), strictly deduplicated by `lesion_id` and tailored to each persona. The code calls this Visual RAG, but currently implements retrieval only: no generative model consumes the results, and the index uses NumPy rather than FAISS.
 
 #### Step 10.1 — Visual RAG Engine & Lesion-Deduplicated Cosine Index (`src/skin_lesion/inference/visual_rag.py`)
 - **Vector Index Format (`artifacts/rag/ham10000_rag_index.npz`):**
   - Compact NumPy `.npz` archive storing L2-normalized `float32` embeddings ($N \times 384$), `image_id`, `lesion_id`, `dx` (ground-truth label), `dx_type` (confirmation method: `histo`, `follow_up`, `consensus`, `confocal`), `age`, `sex`, `localization`, `oof_predicted_class`, `oof_confidence`, and `oof_fold`.
-  - Exact inner-product (`embeddings @ query_vec`) search over up to 10,015 384-d vectors takes **<1 ms** in NumPy without external C++ vector-DB dependencies.
+  - Exact inner-product (`embeddings @ query_vec`) search uses NumPy without external vector-DB dependencies. The local artifact inspected on 2026-12-04 contains **210 vectors × 384 dimensions, 210 distinct lesions, 30 per class**; the builder supports a larger index. Retrieval latency was not benchmarked in this audit.
 - **Best-Practice Retrieval Rules (`VisualRAGIndex.query()`):**
   - **Strict `lesion_id` Deduplication:** HAM10000 contains multiple serial photos of the same lesion. Retrieval retains only the highest-similarity image per unique `lesion_id` so the Top-$K$ gallery never shows duplicate views of one patient lesion.
   - **Self-Match Suppression:** If a user uploads a HAM10000 test image itself (cosine similarity $> 0.9995$), an optional `exclude_exact_match=True` filter skips the identical image ID or flags it as an exact archive match.
@@ -564,7 +569,7 @@ flowchart TD
 - Resolves and thumbnails or loads original dermoscopic images on demand from `data/HAM10000/images_part1` & `images_part2`.
 
 #### Step 10.3 — Feature Embedding Extraction in `PredictionService` & `EnsemblePredictionService`
-- Update `PredictionService.predict()` and `EnsemblePredictionService.predict()` to extract the 384-d L2-normalized DINOv2 feature vector during the forward pass and store it on `service.last_embedding` (zero extra forward pass required).
+- `PredictionService.predict()` captures pre-head features in `service.last_embedding` during inference; `EnsemblePredictionService` reuses the ViT member's embedding. DINOv2 features are 384-dimensional; ConvNeXt features are 768-dimensional. Capture does not L2-normalize: `VisualRAGIndex.query()` normalizes its query. Reusing DINOv2 features avoids an additional embedding forward pass; this is not a zero-overhead guarantee. Shared mutable `last_embedding` requires request isolation before concurrent evidence generation.
 
 #### Step 10.4 — Persona-Differentiated Visual RAG UI (`src/skin_lesion/app/pages/upload.py`)
 - **Recommended Persona Differentiation:**
@@ -577,7 +582,7 @@ flowchart TD
     - **Contrastive / Counterfactual Neighbor Card:** Automatically surfaces the closest neighbor from the top competing / high-risk class so reviewers can visually compare why the query landed on one side of the decision boundary.
 
 #### Step 10.5 — Visual RAG Verification Suite (`tests/test_visual_rag.py`)
-- Unit and integration tests covering L2 normalization, exact cosine ranking, strict `lesion_id` deduplication, counterfactual different-class neighbor lookup, neighborhood consensus & OOD detection, and `AppTest` verification for both personas.
+- `tests/test_visual_rag.py` covers normalization, ranking/deduplication, counterfactual retrieval, neighborhood summaries, low-density behavior, save/load, and real-artifact/service integration. It does not contain persona-specific browser/AppTest assertions; those are not claimed as verified by this suite.
 
 ---
 
@@ -637,12 +642,12 @@ flowchart TD
 
 ---
 
-### Phase 13: Production Containerization, Vultr Deployment & UI Polish (Complete)
+### Phase 13: Containerization, Vultr Deployment Assets & UI Polish (Implementation Complete; Runtime Not Reverified)
 
 **Goal:** Package DermaAI for reproducible cloud deployment with HTTPS reverse proxying, lightweight asset bundling, and production UI documentation.
 
 #### Step 13.1 — Docker & Multi-Service Compose (`Dockerfile.api`, `frontend/Dockerfile`, `docker-compose.yml`)
-- `Dockerfile.api`: `python:3.12-slim` image installing CPU-only PyTorch wheels, pre-caching `dinov2_vits14` hub weights/repo structure, seeding demo data, and serving Uvicorn on port `8000` with `/api/health` checks.
+- `Dockerfile.api`: `python:3.12-slim` image installing CPU-only PyTorch wheels, pre-caching the `dinov2_vits14` hub architecture/repo (`pretrained=False`, not pretrained weights), seeding demo data, and serving Uvicorn on port `8000`; Compose configures `/api/health` checks. Trained model bundles and referenced dataset images remain required runtime assets.
 - `frontend/Dockerfile`: Builds and serves the Next.js 16 production app (`web:3000`).
 - `docker-compose.yml`, `.dockerignore`, `.env.example`: Orchestrates `api`, `web`, and `caddy` services with persistent `./data` and `./artifacts` volumes.
 
@@ -661,7 +666,9 @@ flowchart TD
 
 ## 3. Progress Audit Summary
 
-**Audit Date:** 2026-12-04 | **Revision:** `a17a07f` (`main`)
+**Audit Date:** 2026-12-04 | **Revision:** `7d314ed` (`main`)
+
+The table below retains the historical Phase 0–13 milestone statuses; it is not a fresh certification of every earlier acceptance criterion. Section 6 is the authoritative status of the six `plan.md` proposals. Deployment files are implemented; current cloud availability and a fresh container deployment were not verified in this audit.
 
 | Step | Milestone | Status | Details |
 |:---:|---|:---:|---|
@@ -702,8 +709,8 @@ flowchart TD
 | **7.4** | Usability Protocol & Milestone | ✅ Complete | E2E test passing (`test_e2e_workflow.py`), usability & quality gate calibration docs |
 | **8.1** | DINOv2-LoRA Fine-Tuning | ✅ Complete | 70.02% Top-1 Acc, 69.19% HR Sens @ 90% Spec, 0.5786 Macro-F1 |
 | **8.2** | ConvNeXt CNN Architecture | ✅ Complete | 69.28% Top-1 Acc, 12.89% Mel-NV confusion, 5-fold CV checkpoints & bundle |
-| **8.3** | ViT+CNN Ensemble Pipeline | ✅ Complete | 73.30% Top-1 Acc (+7.78%), 72.38% Bal Acc, 88.88% Top-2 Acc, 0.6145 Macro-F1 |
-| **8.4** | Visual Telemetry Dashboards | ✅ Complete | ROC/PR curves, confusion matrices, weight sweeps, training curves |
+| **8.3** | ViT+CNN Ensemble Pipeline | Implemented; evaluation caveats | Historical reported metrics retained in artifacts; row alignment, fusion threshold provenance, and calibration require the corrections in Section 5.1 before new clinical-performance claims. |
+| **8.4** | Visual Telemetry Dashboards | Implemented; sweep correction pending | ROC/PR curves, confusion matrices, and training curves exist; ensemble weight-sweep Macro-F1 has a list-comparison bug (Section 5.1). |
 | **9.1** | Schema v2 & Versioned Migration | ✅ Complete | `users`, `user_sessions`, `case_reviews`, `auth_events`; `predictions.user_id` + telemetry; `audit_events` rebuild with actor |
 | **9.2** | Password Hashing & UserRepository | ✅ Complete | Stdlib PBKDF2-SHA256, register/authenticate/lookup, demo users, lockout, DB session tokens |
 | **9.3** | Role-Scoped Repository & HistoryManager | ✅ Complete | Actor-aware saves/reads, ownership enforcement, review/notes APIs, scoped counts |
@@ -718,9 +725,9 @@ flowchart TD
 | **9.12** | Open Decisions Sign-off (tasks.md Task 9.0) | ✅ Complete | D1–D6 signed off (fresh DB purge for D2; cookie-backed sessions for D6; recommended defaults for D1, D3, D4, D5) |
 | **10.1** | Visual RAG Engine & Lesion-Deduplicated Index | ✅ Complete | `VisualRAGIndex`, L2 cosine search, `lesion_id` dedup, counterfactual lookup, OOD density check |
 | **10.2** | HAM10000 RAG Index Builder & OOF Join | ✅ Complete | `scripts/build_rag_index.py` joining HAM10000 metadata + OOF predictions into `artifacts/rag/ham10000_rag_index.npz` |
-| **10.3** | Live Embedding Capture in Prediction Services | ✅ Complete | Zero-overhead 384-d DINOv2 feature extraction in `PredictionService` & `EnsemblePredictionService` |
+| **10.3** | Live Embedding Capture in Prediction Services | Implemented; concurrency caveat | Reuses DINOv2 forward-pass features; normalization occurs during retrieval. Mutable cached-service state needs request isolation (Section 5.1). |
 | **10.4** | Persona-Differentiated Visual RAG UI | ✅ Complete | Doctor Reference Atlas (Top-3 + histo/site metadata) vs. ML Reviewer Embedding & Counterfactual Inspector |
-| **10.5** | Visual RAG Unit & AppTest Verification | ✅ Complete | `tests/test_visual_rag.py` testing dedup, cosine math, counterfactuals, and UI integration |
+| **10.5** | Visual RAG Unit & Service Integration Verification | Complete within tested scope | `tests/test_visual_rag.py` tests deduplication, cosine math, counterfactuals, serialization, and real-artifact/service integration; persona browser verification is not supplied by this suite. |
 | **11.1** | FastAPI Service Adapter | ✅ Complete | `src/skin_lesion/api/main.py` & `scripts/run_api.py` exposing auth, inference, Visual RAG, cases, metrics & model card |
 | **11.2** | Next.js Web Application & Proxy | ✅ Complete | `frontend/` (Next.js 16 + React 19 + Tailwind v4) with landing, login, workspace, model-card, docs & `/api/[...path]` proxy |
 | **11.3** | Demo Data Seeding | ✅ Complete | `scripts/seed_demo_data.py` seeding demo cases, clinical notes & ML reviews |
@@ -738,39 +745,120 @@ flowchart TD
 
 ## 4. Summary
 
-- **Total Steps:** 67
-- **Completed:** 67 (100.0%)
-- **Pending / In Progress:** 0 (0.0%)
+- **Historical Phase 0–13 milestone rows:** 68 (corrected from 67); historical completion labels apply only to their original scope.
+- **New `plan.md` proposals fully delivered end-to-end:** 0 of 6.
+- **Partially implemented proposals:** 4 — disagreement board inputs (#1), saliency-viewer foundations (#2), review workflow (#5), and audit/evaluation foundations (#6).
+- **Proposed workflows not implemented:** 2 — longitudinal tracking (#3) and voice/FHIR/PDF referral generation (#4), despite reusable persistence and notes.
+- **Pending work and recommended order:** See Sections 5–6; do not interpret historical completion as “nothing left to implement.”
 
 ---
 
 ## 5. Technical Debt & Suggested Improvements
 
-Audit of the repository at revision `a17a07f` (including `.venv/bin/pytest` and `frontend` lint/typecheck) identified concrete engineering fixes and high-impact next-phase enhancements:
+### 5.1 Immediate Engineering Prerequisites (Not Implemented by This Audit)
 
-### 5.1 Immediate Engineering & Test Hygiene Fixes (High Priority)
-1. **Reconciled Test Suites (✅ Resolved at `a17a07f+`):**
-   - `tests/test_download_ham10000.py`: Uses `pytest.importorskip("kagglehub")` so collection skips cleanly when optional download extras are not installed in `.venv`.
-   - `tests/test_config_hardening.py` & `tests/test_phase02_hardening.py`: Reconciled assertions with current `ConfigManager`, `QualityGate`, `HAM10000Loader`, `HAM10000Dataset`, `DINOv2Preprocessor`, and `seed_everything` APIs.
-   - `tests/test_trainer.py::test_create_oversampling_sampler`: Converted 0-d scalar weight tensors with `.item()` before `pytest.approx` comparison.
-   - Full `.venv/bin/pytest -q` suite now passes (**309 passed, 1 skipped**, `0` failures).
-2. **Clean Up Stub Module (`src/skin_lesion/evaluation/metrics.py`):**
-   - Currently contains only a 1-line docstring while all evaluation logic lives in `src/skin_lesion/evaluation/oof.py`. Either expose clean helper aliases or remove the stub to prevent confusion.
-3. **Move Pending-Analysis Store Out of Process Memory (`src/skin_lesion/api/main.py`):**
-   - Unconsented `/api/predictions/analyze` results currently live in an in-process 15-minute memory dict, restricting `scripts/run_api.py` to a single Uvicorn worker. Persist pending tokens in a short-TTL SQLite table (or Redis) to support multi-worker scaling.
-4. **Add Automated CI/CD & Proxy Rate Limiting:**
-   - Add a `.github/workflows/ci.yml` running `pytest`, `ruff`/linting, and `cd frontend && npm run lint && npx tsc --noEmit` on every push/PR.
-   - Configure request rate limiting in Caddy (`deploy/Caddyfile`) or FastAPI middleware for public endpoints (`/api/auth/*`, `/api/predictions/analyze`).
+- [x] **Current automated baseline:** `.venv/bin/python -m pytest -q` completed with **309 passed, 1 skipped, 3 warnings** in 75.57 s. `npm run lint` and `npx --no-install tsc --noEmit --incremental false` both passed in `frontend/`. These checks were rerun on 2026-12-04 at `7d314ed`; they do not validate nonexistent roadmap features.
+- [ ] **Request-scoped evidence before streaming/concurrency:** Cached member services mutate `last_embedding`; the ensemble reads the ViT embedding after the CNN finishes (`src/skin_lesion/app/services.py:299–302,352–398`). Another request can overwrite that evidence. Return each request's prediction, embeddings, branch probabilities, and provenance together; add interleaved-request tests and account for shared-model saliency hooks.
+- [ ] **Ensemble evaluation and policy provenance:** `scripts/ensemble.py:145–147` checks row count, not image/lesion/fold alignment; fusion copies ViT rows and their threshold metadata (`:170–191`). Its sweep compares a Python prediction list to a scalar class (`:51–65`), producing invalid zero Macro-F1 scores. Fix alignment and sweep tests, fit fusion policy on appropriate validation data, and evaluate on untouched held-out data. Serving averages member thresholds/temperatures (`src/skin_lesion/app/services.py:211–243`); that is not a separately calibrated ensemble. Do not tune disagreement thresholds on the final test set or reuse sweep scores as unbiased performance estimates.
+- [ ] **Retrieval encoder provenance:** The NPZ stores a backbone tag, not checkpoint/preprocessing hashes (`src/skin_lesion/inference/visual_rag.py:150–167`). Query fallback checks 384-dimensional shape (`src/skin_lesion/app/services.py:527–542`), which does not establish compatible embeddings. Bind index, query, OOD gate, and later temporal comparisons to the same encoder/preprocessing version; handle incompatible or unavailable evidence explicitly.
+- [ ] **API retention and production data boundaries:** Cleanup exists in `src/skin_lesion/persistence/history.py:429`, but is not scheduled by `src/skin_lesion/api/main.py` or `scripts/run_api.py`. Wire and test API retention enforcement. Public demo/reviewer self-registration is intentional demo behavior, not credentialed clinician verification (`src/skin_lesion/api/main.py:268–295`). Before real patient data or trusted feedback, restrict reviewer provisioning and isolate demo data; do not silently change these settings during a documentation audit.
+- [ ] **CI and bounded inference workloads:** No `.github/workflows` implementation was found. Add automated Python tests, existing frontend lint/type checks, and targeted concurrency/policy tests. Add inference/agent request limits; existing login lockout is not inference rate limiting. Avoid making the red-team runner an unbounded load generator.
+- [ ] **Analysis/job lifecycle:** Pending uploads are held in process-local memory, capped at 200 with lazy 900-second eviction (`src/skin_lesion/api/main.py:476–496,632–670`). Keep the initial deployment single-worker or design a bounded shared ephemeral store before scaling. Do not put unconsented images into durable SQLite/Redis persistence just to support more workers; preserve the current opt-in storage contract.
 
-### 5.2 Product & Gen AI Differentiation Upgrades (Next Phases)
-1. **Policy-Grounded Multimodal Clinical Copilot (VLM + Deterministic Guardrails):**
-   - Feed the uploaded image, calibrated ViT+CNN probabilities, `DecisionPolicy` flags (`risk_flags`, `is_inconclusive`), Grad-CAM hotspot telemetry, and Top-3 Visual RAG neighbors into a VLM enforcing a **strict Pydantic JSON schema** (ABCDE observations, Top-2 differential reasoning, urgency tier, plain-English summary).
-   - Enforce a **deterministic post-generation safety verifier** guaranteeing **0% policy contradiction** (never downplaying active `mel`/`bcc`/`akiec` flags or `is_inconclusive`).
-2. **ViT-vs-CNN Disagreement "Tumor Board" Agent:**
-   - When DINOv2-LoRA (global attention) and ConvNeXt-Tiny (local texture) diverge strongly on a case, trigger an observable multi-step agent workflow comparing each branch's Grad-CAM/Visual RAG evidence and streaming a consensus memo via **Server-Sent Events (SSE)**.
-3. **Longitudinal "Lesion Evolution Tracker" (Temporal Delta RAG):**
-   - Extend `docs/schema.sql` (`lesions -> visits` linked by anatomical site) to compute **384-d DINOv2 embedding drift** and calibrated probability shift across follow-up scans, paired with a before/after swipe comparator in Next.js.
-4. **Interactive Patch-Level ROI Inspection & Clinical Export:**
-   - Let clinicians draw a bounding box on the Next.js canvas to query patch-level DINOv2 attention + VLM explanation for a specific border/globule, and add one-click **FHIR `DiagnosticReport` JSON** and **Annotated PDF Referral** exports.
-5. **Automated Gen AI Eval & Red-Team Suite:**
-   - Build a `CopilotEvaluator` benchmark over 50–100 OOF edge cases measuring policy contradiction rate, numeric faithfulness, Visual RAG Precision@3, prompt-injection resilience, and P50/P95 latency.
+### 5.2 Scope and Safety Corrections to the Proposal
+
+- Keep the working Next.js/FastAPI architecture, cookie sessions, and NumPy retrieval. JWT, FAISS, LangGraph, shadcn/ui, Postgres, and S3 are technology choices, not missing user capabilities that must be introduced first.
+- Existing Grad-CAM/Token-CAM is attribution, **not attention rollout, lesion segmentation, proof of a dermoscopic finding, or calibrated disease risk**. Never turn a high-activation patch into an unsupported claim such as “this proves melanoma.”
+- Preserve deterministic risk flags, uncertainty, and clinician-review requirements outside generated prose. Validate a structured draft before publishing it; stream execution status immediately, but do not expose unchecked clinical conclusions token-by-token.
+- Replace “guaranteed 0% policy contradiction” with **zero observed violations of explicitly defined invariants on a versioned evaluation set**, reporting its size, failures, and limitations. Passing those checks is not proof of clinical safety or accuracy.
+- Specify VLM provider, image/note data handling, user consent, and human sign-off before sending sensitive images to an external service. Synthetic or appropriately permitted research examples remain the default demo data.
+
+---
+
+## 6. Source-Verified `plan.md` Feature Checklist
+
+**Status convention:** `[x]` means an implemented capability supported by source and the audit evidence; `[ ]` means remaining work, not approval to implement it. “Partial” does not mean that the complete advertised workflow exists. No application code was changed during this audit.
+
+### 6.1 Foundations Already Delivered
+
+- [x] FastAPI REST adapter with request validation, auth, inference, case/media endpoints, model comparisons, metrics, and CSV export (`src/skin_lesion/api/main.py:162–950`). `/api/predictions/compare` compares **models on one image**, not longitudinal visits.
+- [x] Next.js/React/TypeScript/Tailwind frontend and same-origin proxy (`frontend/package.json:5–26`; `frontend/src/app/api/[...path]/route.ts:8–59`). It uses ordinary JSON requests, not SSE. The proxy already passes `upstream.body` through; end-to-end event streaming still needs implementation/testing.
+- [x] DINOv2-LoRA and ConvNeXt inference, live weighted ensemble, branch disagreement telemetry, and saliency views (`src/skin_lesion/app/services.py:269–337`; `frontend/src/components/workspace-client.tsx:705–722,1135–1343`). Fusion calibration limitations are recorded in Section 5.1.
+- [x] Reference retrieval over DINOv2 vectors with lesion deduplication and counterfactual neighbors (`src/skin_lesion/inference/visual_rag.py:242–349`). The local index has 210 unique lesions; it is not a full-dataset FAISS store or a generative pipeline.
+- [x] Consent-based SQLite case persistence, private sanitized image storage, role-scoped reviews, and audit events (`docs/schema.sql:15–108`; `src/skin_lesion/persistence/history.py:74–139`; `src/skin_lesion/persistence/image_store.py:18–68`).
+- [x] Docker/Compose, Caddy/systemd/Vultr deployment assets, and demo-seeding scripts exist (`Dockerfile.api:1–38`; `docker-compose.yml:1–60`; `deploy/vultr_setup.sh:53–84`). Current remote uptime, a clean container build, and new browser end-to-end checks were not verified. GitHub Actions CI is still missing.
+
+### 6.2 Feature 1 — Model-Disagreement “Tumor Board”: Partial
+
+- [x] Compute Jensen–Shannon divergence in bits, top-1 agreement, both branch probability distributions, and fusion weights (`src/skin_lesion/app/services.py:288–325`); show disagreement in the reviewer UI (`frontend/src/components/workspace-client.tsx:705–722`).
+- [x] Supply reusable branch saliency and reference-neighbor evidence.
+- [ ] Define and validate the disagreement trigger, including how top-1 mismatch and risk-flag differences affect review. Current `DecisionPolicy` only consumes fused probabilities; divergence does not force review (`src/skin_lesion/app/services.py:328–337`).
+- [ ] Add a structured multimodal synthesizer, source-grounded evidence, deterministic output verification, and a server-owned `clinician_review_required` outcome.
+- [ ] Add curated/versioned guideline retrieval with citations, separate ViT/CNN advocate nodes, and a bounded orchestration/state machine. No VLM/LLM or agent runtime exists today.
+- [ ] Add an authenticated SSE endpoint, cancellation/error handling, and an execution-trace timeline. Current UI waits for a full JSON result (`frontend/src/components/workspace-client.tsx:147–160,389–406`).
+
+**Value:** Highest portfolio differentiation per unit of new work because the real disagreement signal and visual evidence already exist. Implement a small validated synthesizer first; add multiple advocates only after an evaluation shows they improve the result. That MVP is not completion of the full four-node proposal.
+
+### 6.3 Feature 2 — Interactive Canvas + Region Copilot: Partial
+
+- [x] Primary/secondary-class saliency selection and ViT/CNN/fused overlay images exist (`frontend/src/components/workspace-client.tsx:1135–1343`). DINOv2 uses Grad-CAM plus Token-CAM; ConvNeXt uses spatial Grad-CAM (`src/skin_lesion/inference/saliency.py:155–224`).
+- [ ] Add zoom/pan, brightness/contrast controls, independently adjustable overlay opacity, and bounding-box/lasso selection. Existing overlays are displayed as static images, not an interactive dermoscopy canvas.
+- [ ] Expose aligned attribution data and map ROI coordinates through orientation, resize/center-crop, and any preprocessing. Drawing on the original image must not silently index the wrong 224×224 model patch.
+- [ ] Add full-image + ROI-crop multimodal inspection, an appropriately named regional attribution statistic, and validated streamed answers. True attention rollout remains separate work if still desired.
+
+**Value:** Strong full-stack demo and useful evidence navigation. Start with bounding boxes and viewer controls; lasso and true attention rollout are optional complexity, not prerequisites for a useful viewer.
+
+### 6.4 Feature 3 — Longitudinal Evolution Tracker: Not Implemented
+
+- [x] Reusable timestamped saved predictions, images, final probabilities, and DINOv2 feature extraction exist.
+- [ ] Add patient/case → anatomical lesion → visit relationships, ownership and consent rules, and authorized longitudinal media access. Current schema stores flat predictions (`docs/schema.sql:35–61`); HAM10000 reference `lesion_id` deduplication is not patient follow-up tracking.
+- [ ] Persist or reproducibly regenerate versioned visit embeddings and model/preprocessing provenance; neither embeddings nor branch JSD are stored in saved predictions today.
+- [ ] Add background comparison jobs, cosine drift and comparable probability deltas, paired-image VLM analysis, and a before/after swipe UI.
+- [ ] Define imaging comparability and human interpretation: device/lighting/crop/model changes can cause embedding drift without biological evolution. Resolve the default 90-day retention policy before promising three-month follow-ups; do not silently retain images longer.
+
+**Value:** High workflow value, but larger schema, privacy, validation, and data-collection scope. Implement after the generative/evidence foundation and exports unless longitudinal clinical research is the primary goal.
+
+### 6.5 Feature 4 — Voice Dictation + FHIR/PDF Referral: Not Implemented
+
+- [x] Reusable free-text clinical notes, predictions, saliency, reference cases, and private saved images exist. Notes are plain text, not a structured clinical extraction schema (`docs/schema.sql:76–98`).
+- [ ] **First slice:** Downloadable annotated PDF with input image, attribution, reference provenance, model probabilities/flags, clinician-approved summary, model/version identity, and research-use disclaimer.
+- [ ] Add a FHIR `DiagnosticReport` export with an explicit FHIR version/profile, valid codes/references and validation tests. A JSON object named `DiagnosticReport` alone is not proof of FHIR compliance or EHR interoperability.
+- [ ] Add browser audio capture, transcription, structured extraction of anatomical site/diameter/symptoms/history, and clinician confirmation before saving or exporting. No recording/transcription pipeline exists.
+
+**Value:** PDF is the quickest bounded product improvement; FHIR is worthwhile for healthcare-integration roles. Voice is lower priority because it adds microphone permissions, audio privacy, transcription errors, and provider cost before the core workflow is mature. Neither export needs to wait for voice; an initial PDF can use the existing deterministic summary.
+
+### 6.6 Feature 5 — Human-in-the-Loop Active Learning: Partial
+
+- [x] `doctor`/`ml_reviewer` RBAC with revocable cookie sessions, consent-saved review queue, review status/label/tags/notes, and reviewer CSV export (`src/skin_lesion/api/main.py:208–295,717–751`; `src/skin_lesion/persistence/history.py:170–361`). JWT and the exact Analyst/Attending role names are not implemented, but equivalent basic access-control capabilities are.
+- [ ] Add disagreement-based prioritization and explicit routing **only for consented cases**. The existing queue is not automatic retention of every inconclusive upload (`frontend/src/components/workspace-client.tsx:731–746`).
+- [ ] Add trusted verifier identity, required diagnosis and confirmation method/evidence, clinical pearls, and approval provenance. `confirmed` currently permits no label and is reviewer adjudication, not biopsy-verified ground truth (`docs/schema.sql:83–95`).
+- [ ] Add verified-case index updates with clinician-note metadata, consent-aware retrieval scope, correction/revocation/deletion propagation, and delivery to a VLM. The current index is offline-built and has no online upsert or generative consumer (`scripts/build_rag_index.py:38–161`; `src/skin_lesion/inference/visual_rag.py:149–195`).
+- [ ] Add approved-label counting and a reproducible dataset-delta export/job with images, labels, provenance and lesion-safe split controls. Existing CSV export is not a training dataset. Keep new feedback separate from frozen evaluation sets; require evaluation and approval before serving updated weights.
+
+**Value:** Strong ML-platform feature once reliable, consented labels exist. Do not market it as a self-improving system yet or immediately trust demo-user reviews as training truth.
+
+### 6.7 Feature 6 — Red-Team, Guardrail Audit & Telemetry Console: Partial
+
+- [x] Deterministic classification policy and trace, image-quality/OOD tests, classifier OOF metrics, saved-case review analytics, and inference latency exist (`src/skin_lesion/inference/decision_policy.py:20–106`; `frontend/src/components/workspace-client.tsx:675–702,1494–1604`).
+- [ ] Instrument quality gate, each model, OOD, retrieval, saliency, VLM, and validation separately, plus total request time. Current API timing covers service acquisition/prediction, not all subsequent evidence generation (`src/skin_lesion/api/main.py:409–419,422–561`).
+- [ ] Add P50/P95 distributions, VLM time-to-first-token, token usage/cost, and role-authorized telemetry views. Existing ROC/calibration charts are not live request telemetry.
+- [ ] Add a bounded, reproducible runner for blur/exposure/rotation and untrusted-note prompt-injection probes, with recorded pass/fail evidence. Existing quality-gate tests are useful foundations, not this live runner.
+- [ ] Add generated-output schema/policy tests, numeric faithfulness, guideline citation checks, and lesion-disjoint reference-retrieval evaluation (e.g. Precision@3). Report measured failures rather than an unqualified “0% contradiction” guarantee.
+
+**Value:** Minimum safety/evaluation and stage timing belong in the first generative release. The polished live dashboard can follow; observability should not be postponed until every product feature is done.
+
+### 6.8 Recommended Implementation Order
+
+| Order | Deliverable | Why / dependency |
+|---|---|---|
+| 0 | Targeted prerequisites from Section 5.1 + minimum Feature 6 instrumentation/evaluation | Establish trustworthy per-request evidence, ensemble policy provenance, consent boundaries, and regression coverage before adding clinical prose. Multi-worker infrastructure migration is not required for the first demo. |
+| 1 | **Feature 1 MVP: policy-grounded disagreement copilot with SSE trace** | Best fit for the plan's full-stack + Gen AI portfolio goal; reuses JSD, branch probabilities, saliency and reference retrieval. Start with one bounded synthesizer, then evaluate whether separate advocates/guideline nodes justify their latency and complexity. |
+| 2 | Feature 2 viewer controls, then ROI copilot | Adds a visible, interactive workflow; reuses the validated generation/streaming path from Order 1. |
+| 3 | Feature 4 PDF, then validated FHIR export | Turns existing evidence into a practical deliverable. A deterministic PDF can be pulled forward as an independent quick win. |
+| 4 | Feature 3 longitudinal visits and comparison | Larger data-model and evaluation effort; needs durable versioned evidence and an explicit retention decision. |
+| 5 | Feature 5 verified-feedback indexing and dataset delta | Worth doing once trusted labels and consent controls exist; no automatic retraining or unreviewed memory insertion. |
+| Later | Feature 4 voice dictation; expanded Feature 6 live dashboard | Voice is optional workflow convenience. Dashboard polish follows measured evaluation coverage; basic safety/telemetry ships with Order 1. |
+
+**First feature acceptance boundary:** For a validated disagreement trigger, gather evidence belonging to that request, enforce clinician review independently of the VLM, show real SSE execution status, and display only a schema/policy-validated memo with evidence provenance. Test agreement/non-agreement, missing reference evidence, malformed generation, prompt injection, provider timeout, concurrent requests, ownership, and cancelled streams. Preserve the original classifier probabilities/flags and never imply that an agent debate establishes a diagnosis.
+
+**Not prioritized:** Replacing NumPy with FAISS just for the stack label, replacing working cookie sessions with JWT, adding LangGraph before a small state machine is justified, or moving SQLite to Postgres before actual persistence/concurrency needs demand it. These can increase infrastructure work without delivering any of the missing user workflows.
