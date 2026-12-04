@@ -12,7 +12,11 @@ async function proxy(request: Request, context: RouteContext) {
   target.search = new URL(request.url).search;
 
   const headers = new Headers();
-  for (const name of ["accept", "content-type", "cookie", "origin", "x-dermaai-track", "x-dermaai-save-consent", "x-dermaai-clinical-note", "x-dermaai-filename"]) {
+  for (const name of [
+    "accept", "content-type", "cookie", "origin", "x-dermaai-track", "x-dermaai-save-consent",
+    "x-dermaai-clinical-note", "x-dermaai-filename", "x-dermaai-ai-consent", "last-event-id",
+    "idempotency-key",
+  ]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
@@ -38,6 +42,7 @@ async function proxy(request: Request, context: RouteContext) {
       body,
       cache: "no-store",
       redirect: "manual",
+      signal: request.signal,
     });
   } catch {
     return NextResponse.json({ detail: "DermaAI Python services are unavailable." }, { status: 503 });

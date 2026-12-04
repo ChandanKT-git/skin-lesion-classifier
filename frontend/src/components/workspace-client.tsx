@@ -24,6 +24,10 @@ import {
 import { CustomSelect } from "@/components/custom-select";
 import { CopilotMeta, CopilotPanel } from "@/components/copilot-panel";
 import { WorkspaceHeader } from "@/components/workspace-header";
+import { BoardPanel } from "@/components/board-panel";
+import { DermoscopyViewer } from "@/components/dermoscopy-viewer";
+import type { AiRunState } from "@/hooks/use-ai-run";
+import { WorkspaceApiError as ApiRequestError, workspaceJson as apiJson } from "@/lib/workspace-api";
 
 type Role = "doctor" | "ml_reviewer";
 type Section = "analysis" | "cases" | "evidence" | "model_card";
@@ -68,6 +72,9 @@ type SaliencyClassMap = {
   fused_overlay_url: string;
   vit_overlay_url: string | null;
   cnn_overlay_url: string | null;
+  fused_heatmap_url?: string | null;
+  vit_heatmap_url?: string | null;
+  cnn_heatmap_url?: string | null;
 };
 type SaliencyPayload = {
   available: boolean;
@@ -76,12 +83,29 @@ type SaliencyPayload = {
   is_ensemble?: boolean;
   vit_grid_size?: number[] | null;
   cnn_grid_size?: number[] | null;
+  frame?: { id?: string | null; width: number; height: number };
   crop_image_url?: string;
   primary?: SaliencyClassMap;
   secondary?: SaliencyClassMap | null;
 };
+type DisagreementPayload = {
+  eligible: boolean;
+  reasons: string[];
+  js_divergence_bits: number | null;
+  top1_agreement: boolean | null;
+  branch_classes: Record<string, string>;
+  experimental?: boolean;
+};
+type AiAssistancePayload = {
+  configured: boolean;
+  consent: boolean;
+  reason: string | null;
+  run: AiRunState | null;
+  disagreement?: DisagreementPayload;
+};
 type Analysis = {
   analysis_id: string | null;
+  evidence_id?: string | null;
   dimensions: { width: number; height: number };
   quality: { passed: boolean; blur_score: number; blur_threshold: number; blur_warning_threshold: number; warning: boolean };
   result: {
@@ -100,6 +124,8 @@ type Analysis = {
   latency_ms: number;
   model_track: string;
   ensemble_breakdown: JsonObject | null;
+  disagreement?: DisagreementPayload;
+  ai_assistance?: AiAssistancePayload;
   saved_case: CaseRecord | null;
   copilot_meta?: CopilotMeta | null;
 };
@@ -128,17 +154,6 @@ const classLabels: Record<string, string> = {
 };
 const reviewTags = ["mel_nv_confusion", "borderline_focus", "hair_occlusion", "ruler_or_ink_artifact", "vignette_border", "low_contrast_lesion", "rare_class_underconfidence", "out_of_distribution"];
 
-class ApiRequestError extends Error {
-  status: number;
-  detailObj: JsonObject | null;
-
-  constructor(message: string, status: number, detailObj: JsonObject | null = null) {
-    super(message);
-    this.status = status;
-    this.detailObj = detailObj;
-  }
-}
-
 type AnalysisErrorState = {
   message: string;
   kind: "ood" | "quality" | "generic";
@@ -146,22 +161,6 @@ type AnalysisErrorState = {
   threshold?: number;
   blurScore?: number;
 };
-
-async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...init, cache: "no-store" });
-  const data = await response.json().catch(() => ({})) as JsonObject;
-  if (!response.ok) {
-    const detail = data.detail;
-    if (typeof detail === "string") throw new ApiRequestError(detail, response.status);
-    if (detail && typeof detail === "object") {
-      const obj = detail as JsonObject;
-      const msg = typeof obj.message === "string" ? obj.message : JSON.stringify(detail);
-      throw new ApiRequestError(msg, response.status, obj);
-    }
-    throw new ApiRequestError(`Request failed (${response.status}).`, response.status);
-  }
-  return data as T;
-}
 
 function formatPercent(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "Unavailable";
@@ -223,6 +222,7 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
   const [compareError, setCompareError] = useState("");
   const [clinicalNote, setClinicalNote] = useState("");
   const [consent, setConsent] = useState(false);
+  const [aiConsent, setAiConsent] = useState(false);
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [error, setError] = useState("");
@@ -373,6 +373,7 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
     setComparisons(null);
     setCompareError("");
     setConsent(false);
+    setAiConsent(false);
     setActionMessage("");
     setClinicalNote("");
     if (!selected) { setFile(null); return; }
@@ -404,6 +405,7 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
           "x-dermaai-track": track,
           "x-dermaai-filename": encodeURIComponent(file.name),
           "x-dermaai-clinical-note": encodeURIComponent(user.role === "doctor" ? clinicalNote : ""),
+          "x-dermaai-ai-consent": aiConsent ? "true" : "false",
         },
         body: file,
       });
@@ -412,8 +414,8 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
     } catch (runError) {
       const msg = runError instanceof Error ? runError.message : "Analysis could not be completed.";
       setError(msg);
-      if (runError instanceof ApiRequestError && runError.detailObj) {
-        const obj = runError.detailObj;
+      if (runError instanceof ApiRequestError && runError.detail) {
+        const obj = runError.detail;
         if (obj.ood_rejected === true) {
           setAnalysisError({
             message: msg,
@@ -673,6 +675,18 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
             </div>
             {analysis && (
               <div className="ws-analysis-workbench">
+                <DermoscopyViewer
+                  saliency={analysis.saliency}
+                  evidenceId={analysis.evidence_id}
+                  aiConsent={aiConsent}
+                  onConsentChange={setAiConsent}
+                />
+                <BoardPanel
+                  key={`${analysis.evidence_id ?? "no-evidence"}-${analysis.ai_assistance?.run?.run_id ?? "new"}`}
+                  analysis={analysis}
+                  aiConsent={aiConsent}
+                  onConsentChange={setAiConsent}
+                />
                 <CopilotPanel
                   analysisId={analysis.analysis_id}
                   predictionId={analysis.saved_case?.prediction_id ?? null}
