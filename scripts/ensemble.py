@@ -48,7 +48,7 @@ def sweep_ensemble_weights(
         row_sums = probs.sum(axis=1, keepdims=True)
         probs = probs / np.maximum(row_sums, 1e-8)
 
-        preds = [class_order[idx] for idx in np.argmax(probs, axis=1)]
+        preds = np.array([class_order[idx] for idx in np.argmax(probs, axis=1)])
         acc = float(np.mean(preds == y_true))
         accuracies.append(acc * 100)
 
@@ -145,6 +145,14 @@ def run_ensemble(config_path: str = "configs/config_ensemble.yaml") -> Dict[str,
     # Verify alignment
     if len(vit_df) != len(cnn_df):
         raise ValueError(f"Length mismatch: ViT has {len(vit_df)} rows, ConvNeXt has {len(cnn_df)} rows.")
+
+    if "image_id" in vit_df.columns and "image_id" in cnn_df.columns:
+        vit_df = vit_df.sort_values("image_id").reset_index(drop=True)
+        cnn_df = cnn_df.sort_values("image_id").reset_index(drop=True)
+        for col in ("image_id", "lesion_id", "dx", "fold_idx"):
+            if col in vit_df.columns and col in cnn_df.columns:
+                if not (vit_df[col].values == cnn_df[col].values).all():
+                    raise ValueError(f"Alignment mismatch between ViT and ConvNeXt OOF rows on column '{col}'.")
 
     class_order = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
     high_risk_classes = list(cfg["evaluation"].get("high_risk_classes", ["mel", "bcc", "akiec"]))

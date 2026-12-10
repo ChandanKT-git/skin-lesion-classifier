@@ -307,3 +307,33 @@ def test_authenticated_image_quality_check_returns_real_gate_decision(tmp_path, 
         content=_png_bytes(256),
     )
     assert denied.status_code == 401
+
+
+def test_api_lazy_persistence_init_runs_retention_cleanup(tmp_path, monkeypatch):
+    monkeypatch.setenv("DERMAAI_ALLOWED_ORIGINS", "http://localhost:3000")
+    calls = {"retention": 0, "sessions": 0}
+    services = build_persistence(
+        {"database_path": str(tmp_path / "derma.db"), "image_storage_dir": str(tmp_path / "images"), "retention_days": 90},
+        {"demo_accounts_enabled": True},
+        tmp_path,
+    )
+    orig_cleanup = services.history.run_retention_cleanup
+    orig_purge = services.users.purge_expired_sessions
+
+    def _cleanup():
+        calls["retention"] += 1
+        return orig_cleanup()
+
+    def _purge():
+        calls["sessions"] += 1
+        return orig_purge()
+
+    monkeypatch.setattr(services.history, "run_retention_cleanup", _cleanup)
+    monkeypatch.setattr(services.users, "purge_expired_sessions", _purge)
+
+    app = create_app(persistence_factory=lambda: services)
+    client = TestClient(app)
+    res = client.get("/api/auth/me")
+    assert res.status_code == 401
+    assert calls["retention"] == 1
+    assert calls["sessions"] == 1

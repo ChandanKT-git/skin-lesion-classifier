@@ -8,6 +8,7 @@ from datetime import date, datetime, time, timezone
 import hashlib
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import secrets
@@ -21,6 +22,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from PIL import Image
 from starlette.concurrency import run_in_threadpool
+
+logger = logging.getLogger(__name__)
 
 from skin_lesion.board.evidence import AnalysisEvidence, AnalysisEvidenceStore
 from skin_lesion.board.policy import assess_disagreement
@@ -235,6 +238,11 @@ def create_app(
                 else:
                     cfg = config_for(request)
                     services = build_persistence(cfg["persistence"], cfg.get("auth"), ROOT)
+                try:
+                    services.history.run_retention_cleanup()
+                    services.users.purge_expired_sessions()
+                except Exception as exc:
+                    logger.warning("API startup retention cleanup failed: %s", exc)
                 request.app.state.persistence_services = services
         return services
 

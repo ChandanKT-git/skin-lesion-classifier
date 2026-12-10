@@ -2,9 +2,11 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+.pytest_cache/
 .venv/
 venv/
 .env
+uv.lock
 
 # HAM10000 raw images are large; keep folder structure, ignore contents
 data/HAM10000/images_part1/*
@@ -35,9 +37,19 @@ plan.md
 dist_assets/
 data/skin_classifier_backup.db
 
-# Local tooling / presentation artifacts
+# Local tooling / presentation / demo artifacts
+.agents/
+skills-lock.json
+.playwright-mcp/
+brag-output/
+demo-video/
+demo-storyboard.md
+recording-checklist.md
+video-editing-instructions.md
+voiceover-script.md
 graphify-out/
 presentation.html
+presentation.pptx
 
 # Next.js frontend
 frontend/node_modules/
