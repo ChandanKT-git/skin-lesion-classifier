@@ -179,6 +179,12 @@ def test_deterministic_fallback_passes_verifier_across_all_policy_states():
         ver = verifier.verify(out, ctx)
         assert ver.passed, f"Fallback violated verifier for {persona}: {ver.violations}"
         assert ctx.crop_image_png_b64 is not None
+        combined = verifier._collect_text(out)
+        if persona == "doctor":
+            for banned_jargon in ("DINOv2", "ConvNeXt", "Visual RAG", "hotspot IoU", "cosine similarity", "224x224", "Laplacian"):
+                assert banned_jargon not in combined, f"Doctor fallback leaked ML jargon '{banned_jargon}': {combined}"
+        else:
+            assert "DINOv2-LoRA" in combined and "ConvNeXt-Tiny" in combined
 
 
 def test_verifier_rejects_high_risk_urgency_downgrade_and_missing_flag():

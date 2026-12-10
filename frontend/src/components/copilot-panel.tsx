@@ -88,6 +88,22 @@ const STAGE_LABELS: Record<string, string> = {
   verifying_policy: "Policy verifier",
 };
 
+const DOCTOR_STAGE_LABELS: Record<string, string> = {
+  building_context: "Gathering case findings",
+  calling_vlm: "Drafting clinical summary",
+  verifying_policy: "Running safety checks",
+};
+
+const CLASS_CLINICAL_NAMES: Record<string, string> = {
+  akiec: "Actinic keratosis / intraepithelial carcinoma",
+  bcc: "Basal cell carcinoma",
+  bkl: "Benign keratosis-like lesion",
+  df: "Dermatofibroma",
+  mel: "Melanoma",
+  nv: "Melanocytic nevus",
+  vasc: "Vascular lesion",
+};
+
 export function CopilotPanel({
   analysisId,
   predictionId,
@@ -141,7 +157,7 @@ export function CopilotPanel({
     setErrorState(null);
     setStreamState({
       key: runKey,
-      stageText: "Initializing policy-grounded copilot...",
+      stageText: isReviewer ? "Initializing policy-grounded copilot..." : "Preparing clinical triage summary...",
       activeStage: "building_context",
       streamedHeadline: "",
     });
@@ -239,7 +255,7 @@ export function CopilotPanel({
         setBusyKey((prev) => (prev === runKey ? null : prev));
       }
     }
-  }, [analysisId, predictionId, effectivePersona, role, clinicalNote, targetKey]);
+  }, [analysisId, predictionId, effectivePersona, isReviewer, role, clinicalNote, targetKey]);
 
   // Load saved copilot report when viewing a persisted case
   useEffect(() => {
@@ -293,17 +309,17 @@ export function CopilotPanel({
             <span className="ws-workbench-kicker">
               {isReviewer
                 ? "POLICY-GROUNDED COPILOT · ARCHITECTURAL & GUARDRAIL BRIEF"
-                : "POLICY-GROUNDED MULTIMODAL COPILOT"}
+                : "CLINICAL DECISION SUPPORT"}
             </span>
             <h3>
               {isReviewer
                 ? "Multimodal Triage Synthesis & ViT / CNN Conflict Briefing"
-                : "Clinical Decision-Support Synthesis"}
+                : "Structured Triage & ABCDE Summary"}
             </h3>
             <p>
               {isReviewer
                 ? "Fuses calibrated probabilities, DecisionPolicy thresholds, Grad-CAM spatial metrics, and Visual RAG counterfactuals under a deterministic 0%-contradiction verifier."
-                : "Synthesizes the 224 × 224 dermoscopic crop, calibrated risk flags, Grad-CAM focus, and reference atlas cases. Verified against deterministic safety rules."}
+                : "Combines lesion appearance, high-risk alert checks, and similar confirmed archive cases into a safety-checked summary and clinical note draft."}
             </p>
           </div>
         </div>
@@ -311,10 +327,16 @@ export function CopilotPanel({
           {report && (
             <span className={`ws-copilot-verified${report.policy_verification.passed ? " is-pass" : " is-warn"}`}>
               <ShieldCheck size={14} />
-              Policy Verified &middot;{" "}
-              {report.telemetry.generation_mode === "vlm"
-                ? `${report.telemetry.provider.toUpperCase()} (${report.telemetry.model_name})`
-                : "Deterministic Policy"}
+              {isReviewer ? (
+                <>
+                  Policy Verified &middot;{" "}
+                  {report.telemetry.generation_mode === "vlm"
+                    ? `${report.telemetry.provider.toUpperCase()} (${report.telemetry.model_name})`
+                    : "Deterministic Policy"}
+                </>
+              ) : (
+                "Safety Rules Verified"
+              )}
             </span>
           )}
           <button
@@ -325,15 +347,15 @@ export function CopilotPanel({
           >
             {busy ? (
               <>
-                <Activity size={15} /> Synthesizing…
+                <Activity size={15} /> {isReviewer ? "Synthesizing…" : "Preparing…"}
               </>
             ) : report ? (
               <>
-                <RefreshCw size={15} /> Regenerate brief
+                <RefreshCw size={15} /> {isReviewer ? "Regenerate brief" : "Refresh summary"}
               </>
             ) : (
               <>
-                <Sparkles size={15} /> Generate copilot brief
+                <Sparkles size={15} /> {isReviewer ? "Generate copilot brief" : "Generate clinical summary"}
               </>
             )}
           </button>
@@ -348,7 +370,7 @@ export function CopilotPanel({
                 key={step}
                 className={`ws-copilot-stage-pill${activeStage === step ? " is-active" : ""}`}
               >
-                {STAGE_LABELS[step]}
+                {(isReviewer ? STAGE_LABELS : DOCTOR_STAGE_LABELS)[step]}
               </span>
             ))}
           </div>
@@ -367,18 +389,22 @@ export function CopilotPanel({
         <div className="ws-copilot-prompt-box">
           <div>
             <strong>
-              {copilotMeta?.vlm_configured
-                ? `Ready via ${copilotMeta.provider.toUpperCase()} (${copilotMeta.model_name})`
-                : "Ready in Zero-Key Deterministic Policy Mode"}
+              {isReviewer
+                ? copilotMeta?.vlm_configured
+                  ? `Ready via ${copilotMeta.provider.toUpperCase()} (${copilotMeta.model_name})`
+                  : "Ready in Zero-Key Deterministic Policy Mode"
+                : "Clinical Triage Summary Ready"}
             </strong>
             <span>
-              {copilotMeta?.vlm_configured
-                ? "Click Generate copilot brief to stream a policy-verified multimodal synthesis."
-                : "No external VLM API key is configured; click Generate copilot brief for an instant deterministic ABCDE & evidence synthesis, or configure GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY."}
+              {isReviewer
+                ? copilotMeta?.vlm_configured
+                  ? "Click Generate copilot brief to stream a policy-verified multimodal synthesis."
+                  : "No external VLM API key is configured; click Generate copilot brief for an instant deterministic ABCDE & evidence synthesis, or configure GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY."
+                : "Generate a structured ABCDE checklist, differential considerations, and a clinical note draft for this case."}
             </span>
           </div>
           <button type="button" className="button button-primary" onClick={() => void runCopilotStream()}>
-            <Sparkles size={16} /> Generate brief
+            <Sparkles size={16} /> {isReviewer ? "Generate brief" : "Generate summary"}
           </button>
         </div>
       )}
@@ -390,9 +416,11 @@ export function CopilotPanel({
               <span className={`ws-copilot-urgency-badge is-${urgencyInfo?.tone ?? "warn"}`}>
                 <ShieldAlert size={14} /> {urgencyInfo?.label}
               </span>
-              <span className="ws-copilot-meta-chip">
-                {report.telemetry.latency_ms.toFixed(0)} ms &middot; {report.telemetry.prompt_version}
-              </span>
+              {isReviewer && (
+                <span className="ws-copilot-meta-chip">
+                  {report.telemetry.latency_ms.toFixed(0)} ms &middot; {report.telemetry.prompt_version}
+                </span>
+              )}
             </div>
             <p className="ws-copilot-headline-text">{report.structured.headline}</p>
           </div>
@@ -441,12 +469,12 @@ export function CopilotPanel({
             </section>
 
             <section className="ws-copilot-subpanel">
-              <h4>Differential &amp; Evidence Grounding</h4>
+              <h4>{isReviewer ? "Differential & Evidence Grounding" : "Differential Considerations"}</h4>
               <ul className="ws-copilot-differentials">
                 {report.structured.differential_synthesis.map((item) => (
                   <li key={item.class_code}>
                     <div className="ws-copilot-diff-head">
-                      <code>{item.class_code.toUpperCase()}</code>
+                      <code>{isReviewer ? item.class_code.toUpperCase() : (CLASS_CLINICAL_NAMES[item.class_code] ?? item.class_code.toUpperCase())}</code>
                       <span>{item.supporting_evidence}</span>
                     </div>
                     <p>{item.rationale}</p>
@@ -455,11 +483,11 @@ export function CopilotPanel({
               </ul>
               <div className="ws-copilot-grounding-notes">
                 <div>
-                  <strong>Spatial Focus Grounding</strong>
+                  <strong>{isReviewer ? "Spatial Focus Grounding" : "Image Focus Note"}</strong>
                   <p>{report.structured.spatial_grounding_summary}</p>
                 </div>
                 <div>
-                  <strong>Visual RAG Atlas Grounding</strong>
+                  <strong>{isReviewer ? "Visual RAG Atlas Grounding" : "Archive Comparison"}</strong>
                   <p>{report.structured.rag_evidence_summary}</p>
                 </div>
               </div>

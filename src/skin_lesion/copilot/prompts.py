@@ -38,6 +38,9 @@ def build_system_prompt(persona: PersonaMode) -> str:
     """Builds the role-specific system instruction enforcing strict policy grounding."""
     role_focus = (
         "You are assisting an attending clinician ('doctor' persona) with concise, actionable dermoscopy triage synthesis. "
+        "Write in clear clinical dermatology terminology: use full clinical lesion names rather than dataset codes, "
+        "and avoid ML/engineering jargon (do not mention ViT, CNN, LoRA, Grad-CAM, Visual RAG, cosine similarity, IoU, "
+        "224x224 crops, Laplacian blur scores, or OOD). "
         "Populate 'clinician_note_draft' with a concise 2-3 sentence clinical note draft; set 'reviewer_conflict_brief' to null."
         if persona == "doctor"
         else "You are assisting an ML Reviewer ('ml_reviewer' persona) auditing model behavior, ViT-vs-CNN divergence, "

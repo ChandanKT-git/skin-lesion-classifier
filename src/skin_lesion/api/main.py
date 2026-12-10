@@ -407,11 +407,19 @@ def create_app(
             get_available_tracks, is_track_bundle_available,
         )
         allowed = DOCTOR_TRACK_IDS if user.role == "doctor" else REVIEWER_TRACK_IDS
+        doctor_track_details = {
+            "ensemble": "Combined dual-model clinical screening",
+            "lora": "Single-model rapid screening",
+        }
         tracks = [
             {
                 "id": track.track_id,
                 "label": track.doctor_label if user.role == "doctor" else track.short_label,
-                "architecture": track.architecture,
+                "architecture": (
+                    doctor_track_details.get(track.track_id, "Clinical screening mode")
+                    if user.role == "doctor"
+                    else track.architecture
+                ),
                 "available": is_track_bundle_available(track.track_id),
             }
             for track in get_available_tracks(user.role)

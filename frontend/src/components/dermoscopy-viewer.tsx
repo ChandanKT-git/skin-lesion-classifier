@@ -58,6 +58,16 @@ type RegionOutput = {
 
 const BRANCH_LABELS: Record<Branch, string> = { fused: "Fused", vit: "DINOv2 ViT", cnn: "ConvNeXt" };
 
+const CLASS_NAMES: Record<string, string> = {
+  akiec: "Actinic keratosis",
+  bcc: "Basal cell carcinoma",
+  bkl: "Benign keratosis",
+  df: "Dermatofibroma",
+  mel: "Melanoma",
+  nv: "Melanocytic nevus",
+  vasc: "Vascular lesion",
+};
+
 function clamp(value: number, low = 0, high = 1) {
   return Math.max(low, Math.min(high, value));
 }
@@ -88,12 +98,17 @@ export function DermoscopyViewer({
   evidenceId,
   aiConsent,
   onConsentChange,
+  role = "ml_reviewer",
+  previewAsDoctor = false,
 }: {
   saliency?: SaliencyPayload | null;
   evidenceId?: string | null;
   aiConsent: boolean;
   onConsentChange: (value: boolean) => void;
+  role?: "doctor" | "ml_reviewer";
+  previewAsDoctor?: boolean;
 }) {
+  const isReviewer = role === "ml_reviewer" && !previewAsDoctor;
   const [slot, setSlot] = useState<"primary" | "secondary">("primary");
   const [branch, setBranch] = useState<Branch>("fused");
   const [opacity, setOpacity] = useState(55);
@@ -225,6 +240,7 @@ export function DermoscopyViewer({
       setError(`Select a region of at least 8 by 8 pixels in the ${frameWidth}px model frame.`);
       return null;
     }
+    const effectiveBranch: Branch = isReviewer ? resolvedBranch : "fused";
     const response = await workspaceJson<{ region: RegionStats; run: AiRunState | null; reason: string | null }>(
       `/api/analyses/${encodeURIComponent(evidenceId)}/regions`,
       {
@@ -235,7 +251,7 @@ export function DermoscopyViewer({
         },
         body: JSON.stringify({
           class_key: slot,
-          branch: resolvedBranch,
+          branch: effectiveBranch,
           x0: roi.x0,
           y0: roi.y0,
           x1: roi.x1,
@@ -307,47 +323,52 @@ export function DermoscopyViewer({
         <div className="ws-workbench-title-group">
           <span className="ws-workbench-icon"><ScanSearch size={19} /></span>
           <div>
-            <span className="ws-workbench-kicker">INTERACTIVE CANVAS · ATTRIBUTION VIEWER</span>
-            <h3>Dermoscopy focus viewer</h3>
+            <span className="ws-workbench-kicker">{isReviewer ? "INTERACTIVE CANVAS · ATTRIBUTION VIEWER" : "IMAGE FOCUS VIEWER"}</span>
+            <h3>{isReviewer ? "Dermoscopy focus viewer" : "Dermoscopy & Focus Overlay"}</h3>
             <p>
-              Inspect static heatmaps on the exact 224 × 224 crop evaluated by the model. Display controls and region selection
-              never alter inference, quality checks, or transmitted evidence.
+              {isReviewer
+                ? "Inspect static heatmaps on the exact 224 × 224 crop evaluated by the model. Display controls and region selection never alter inference, quality checks, or transmitted evidence."
+                : "Zoom, adjust brightness or contrast, and fade the focus overlay to inspect lesion structures. Select Region mode to ask about a specific area."}
             </p>
           </div>
         </div>
-        <span className="ws-saliency-badge">{saliency.frame?.id ? "Frame verified" : "Attribution"}</span>
+        <span className="ws-saliency-badge">
+          {isReviewer ? (saliency.frame?.id ? "Frame verified" : "Attribution") : "Not a lesion border"}
+        </span>
       </header>
 
       <div className="dv-toolbar">
         <div className="dv-group">
-          <span className="dv-label">Class</span>
+          <span className="dv-label">{isReviewer ? "Class" : "Focus"}</span>
           <div className="dv-segment">
             <button type="button" className={slot === "primary" ? "is-active" : ""} onClick={() => { setSlot("primary"); updateRoi(roi); }}>
-              {saliency.primary.target_class.toUpperCase()} · {percentage(saliency.primary.target_probability)}
+              {isReviewer ? saliency.primary.target_class.toUpperCase() : (CLASS_NAMES[saliency.primary.target_class] ?? saliency.primary.target_class.toUpperCase())} · {percentage(saliency.primary.target_probability)}
             </button>
             {saliency.secondary && (
               <button type="button" className={slot === "secondary" ? "is-active" : ""} onClick={() => { setSlot("secondary"); updateRoi(roi); }}>
-                {saliency.secondary.target_class.toUpperCase()} · {percentage(saliency.secondary.target_probability)}
+                {isReviewer ? saliency.secondary.target_class.toUpperCase() : (CLASS_NAMES[saliency.secondary.target_class] ?? saliency.secondary.target_class.toUpperCase())} · {percentage(saliency.secondary.target_probability)}
               </button>
             )}
           </div>
         </div>
-        <div className="dv-group">
-          <span className="dv-label">Map</span>
-          <div className="dv-segment">
-            {(["fused", "vit", "cnn"] as Branch[]).map((item) => (
-              <button
-                type="button"
-                key={item}
-                className={resolvedBranch === item ? "is-active" : ""}
-                disabled={!branchSources[item]}
-                onClick={() => { setBranch(item); updateRoi(roi); }}
-              >
-                {BRANCH_LABELS[item]}
-              </button>
-            ))}
+        {isReviewer && (
+          <div className="dv-group">
+            <span className="dv-label">Map</span>
+            <div className="dv-segment">
+              {(["fused", "vit", "cnn"] as Branch[]).map((item) => (
+                <button
+                  type="button"
+                  key={item}
+                  className={resolvedBranch === item ? "is-active" : ""}
+                  disabled={!branchSources[item]}
+                  onClick={() => { setBranch(item); updateRoi(roi); }}
+                >
+                  {BRANCH_LABELS[item]}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
         <div className="dv-group">
           <span className="dv-label">Mode</span>
           <div className="dv-segment">
@@ -404,7 +425,7 @@ export function DermoscopyViewer({
             <button type="button" className="dv-icon-button" aria-label="Fit image" onClick={() => { resetView(); updateRoi(null); }}><RotateCcw size={15} /></button>
           </div>
           <label className="dv-slider">
-            <span>Heatmap opacity <code>{opacity}%</code></span>
+            <span>{isReviewer ? "Heatmap opacity" : "Focus overlay"} <code>{opacity}%</code></span>
             <input type="range" min={0} max={100} value={opacity} onChange={(event) => setOpacity(Number(event.target.value))} />
           </label>
           <label className="dv-slider">
@@ -415,116 +436,138 @@ export function DermoscopyViewer({
             <span>Contrast <code>{contrast}%</code></span>
             <input type="range" min={50} max={150} value={contrast} onChange={(event) => setContrast(Number(event.target.value))} />
           </label>
-          <dl className="dv-metrics">
-            <div><dt>Focus area</dt><dd>{percentage(activeMap?.focus_area_ratio)}</dd></div>
-            <div><dt>Peak</dt><dd>({activeMap ? activeMap.peak_xy.x.toFixed(2) : "—"}, {activeMap ? activeMap.peak_xy.y.toFixed(2) : "—"})</dd></div>
-            {saliency.is_ensemble && <div><dt>ViT–CNN cosine</dt><dd>{activeMap?.spatial_cosine_similarity != null ? activeMap.spatial_cosine_similarity.toFixed(3) : "—"}</dd></div>}
-            {saliency.is_ensemble && <div><dt>Hotspot IoU</dt><dd>{activeMap?.hotspot_iou != null ? activeMap.hotspot_iou.toFixed(3) : "—"}</dd></div>}
-            <div><dt>Frame</dt><dd>{saliency.frame ? `${saliency.frame.width} × ${saliency.frame.height}` : "—"}</dd></div>
-          </dl>
-          <p className="dv-note">Heatmap brightness is normalized activation, not probability. Display sliders affect only this view.</p>
+          {isReviewer && (
+            <dl className="dv-metrics">
+              <div><dt>Focus area</dt><dd>{percentage(activeMap?.focus_area_ratio)}</dd></div>
+              <div><dt>Peak</dt><dd>({activeMap ? activeMap.peak_xy.x.toFixed(2) : "—"}, {activeMap ? activeMap.peak_xy.y.toFixed(2) : "—"})</dd></div>
+              {saliency.is_ensemble && <div><dt>ViT–CNN cosine</dt><dd>{activeMap?.spatial_cosine_similarity != null ? activeMap.spatial_cosine_similarity.toFixed(3) : "—"}</dd></div>}
+              {saliency.is_ensemble && <div><dt>Hotspot IoU</dt><dd>{activeMap?.hotspot_iou != null ? activeMap.hotspot_iou.toFixed(3) : "—"}</dd></div>}
+              <div><dt>Frame</dt><dd>{saliency.frame ? `${saliency.frame.width} × ${saliency.frame.height}` : "—"}</dd></div>
+            </dl>
+          )}
+          <p className="dv-note">
+            {isReviewer
+              ? "Heatmap brightness is normalized activation, not probability. Display sliders affect only this view."
+              : "Warm colors highlight areas weighing most in the score (not a lesion boundary). Sliders adjust display only."}
+          </p>
         </aside>
       </div>
 
-      <div className="dv-region-panel">
-        <div className="dv-region-head">
-          <div>
-            <span className="dv-label">Selected region</span>
-            <strong>{roi ? `${(roi.x1 - roi.x0).toFixed(2)} × ${(roi.y1 - roi.y0).toFixed(2)} normalized` : "No region selected"}</strong>
-          </div>
-          <div className="dv-region-actions">
-            <button type="button" className="ws-secondary-button" disabled={!roi} onClick={() => updateRoi(null)}>Clear</button>
-            <button type="button" className="button button-primary" disabled={!roi || busy} onClick={() => void measureRegion()}>
-              {busy ? <><LoaderCircle className="ws-spin" size={15} /> Measuring...</> : <>Measure activation</>}
-            </button>
-          </div>
-        </div>
-        <div className="dv-roi-inputs">
-          {(["x0", "y0", "x1", "y1"] as (keyof Rect)[]).map((key) => (
-            <label key={key}>
-              <span>{key}</span>
-              <input
-                type="number"
-                min={0}
-                max={1}
-                step={0.01}
-                value={roi ? Number(roi[key].toFixed(3)) : ""}
-                disabled={!roi}
-                onChange={(event) => editRoi(key, event.target.value)}
-              />
-            </label>
-          ))}
-          <span className="dv-roi-frame">Normalized on frame {saliency.frame?.id ? saliency.frame.id.slice(0, 10) : "—"}</span>
-        </div>
-
-        {stats && (
-          <div className="dv-stats">
-            <div><span>Mean activation</span><strong>{stats.mean_activation.toFixed(3)}</strong></div>
-            <div><span>Max activation</span><strong>{stats.max_activation.toFixed(3)}</strong></div>
-            <div><span>Activation mass</span><strong>{percentage(stats.activation_mass)}</strong></div>
-            <div><span>Area of field</span><strong>{percentage(stats.area_ratio)}</strong></div>
-            <p>{stats.note ?? "Activation statistics describe attribution, not probability, risk, or diagnosis."}</p>
-          </div>
-        )}
-
-        <div className="dv-copilot">
-          <label htmlFor="region-question">Ask about this region</label>
-          <textarea
-            id="region-question"
-            rows={2}
-            maxLength={500}
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            placeholder="e.g. Does the highlighted area align with pigment network or vascular structures?"
-          />
-          <label className="ws-ai-consent">
-            <input type="checkbox" checked={aiConsent} onChange={(event) => onConsentChange(event.target.checked)} />
-            <span>I consent to sending this evaluated crop, the selected region, and my question to Google Gemini. No saved notes or filenames are sent.</span>
-          </label>
-          <div className="dv-copilot-actions">
-            <button type="button" className="button button-primary" disabled={!roi || busy || !question.trim() || !aiConsent} onClick={() => void askCopilot()}>
-              <Sparkles size={15} /> Ask region copilot
-            </button>
-            {active && (
-              <button type="button" className="ws-ghost-button" onClick={() => void stopCopilot()}>
-                <Square size={13} /> Cancel copilot
-              </button>
-            )}
-            <span className="dv-copilot-status">
-              {run ? `${run.status}${connection === "live" ? " · live" : ""}` : "Copilot idle"}
-            </span>
-          </div>
-          {consentPrompt && <p className="dv-consent-note">{consentPrompt}</p>}
-          {error && <p className="ws-board-error" role="alert"><CircleAlert size={15} /> {error}</p>}
-          {run?.status === "failed" && <p className="ws-board-error">Copilot failed ({run.error ?? "unknown"}). Region statistics are unchanged.</p>}
-          {run?.status === "cancelled" && <p className="dv-consent-note">Copilot run cancelled.</p>}
-
-          {regionOutput && (
-            <div className="dv-copilot-output">
-              <h5>Region copilot</h5>
-              <p>{regionOutput.observation}</p>
-              {regionOutput.possible_interpretations?.length > 0 && (
-                <div><strong>Possible interpretations</strong><ul>{regionOutput.possible_interpretations.map((item) => <li key={item}>{item}</li>)}</ul></div>
+      {(isReviewer || mode === "select" || roi !== null || regionOutput !== null) && (
+        <div className="dv-region-panel">
+          <div className="dv-region-head">
+            <div>
+              <span className="dv-label">{isReviewer ? "Selected region" : "Focused area question"}</span>
+              <strong>
+                {isReviewer
+                  ? (roi ? `${(roi.x1 - roi.x0).toFixed(2)} × ${(roi.y1 - roi.y0).toFixed(2)} normalized` : "No region selected")
+                  : (roi ? "Area selected on lesion" : "Drag on the image to highlight an area of interest")}
+              </strong>
+            </div>
+            <div className="dv-region-actions">
+              <button type="button" className="ws-secondary-button" disabled={!roi} onClick={() => updateRoi(null)}>Clear</button>
+              {isReviewer && (
+                <button type="button" className="button button-primary" disabled={!roi || busy} onClick={() => void measureRegion()}>
+                  {busy ? <><LoaderCircle className="ws-spin" size={15} /> Measuring...</> : <>Measure activation</>}
+                </button>
               )}
-              {regionOutput.limitations?.length > 0 && (
-                <div><strong>Limitations</strong><ul>{regionOutput.limitations.map((item) => <li key={item}>{item}</li>)}</ul></div>
-              )}
-              {regionOutput.citations?.length > 0 && (
-                <div className="ws-board-citations">
-                  <strong>References</strong>
-                  <ul>
-                    {regionOutput.citations.map((citation) => {
-                      const href = safeUrl(citation.url);
-                      return <li key={citation.id}>{href ? <a href={href} target="_blank" rel="noreferrer noopener">{citation.title}</a> : citation.title}<small>{citation.publisher}</small></li>;
-                    })}
-                  </ul>
-                </div>
-              )}
-              <p className="ws-board-disclaimer">{regionOutput.notice ?? "Region assistance does not change prediction, risk, or review policy."}</p>
+            </div>
+          </div>
+          {isReviewer && (
+            <div className="dv-roi-inputs">
+              {(["x0", "y0", "x1", "y1"] as (keyof Rect)[]).map((key) => (
+                <label key={key}>
+                  <span>{key}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={roi ? Number(roi[key].toFixed(3)) : ""}
+                    disabled={!roi}
+                    onChange={(event) => editRoi(key, event.target.value)}
+                  />
+                </label>
+              ))}
+              <span className="dv-roi-frame">Normalized on frame {saliency.frame?.id ? saliency.frame.id.slice(0, 10) : "—"}</span>
             </div>
           )}
+
+          {isReviewer && stats && (
+            <div className="dv-stats">
+              <div><span>Mean activation</span><strong>{stats.mean_activation.toFixed(3)}</strong></div>
+              <div><span>Max activation</span><strong>{stats.max_activation.toFixed(3)}</strong></div>
+              <div><span>Activation mass</span><strong>{percentage(stats.activation_mass)}</strong></div>
+              <div><span>Area of field</span><strong>{percentage(stats.area_ratio)}</strong></div>
+              <p>{stats.note ?? "Activation statistics describe attribution, not probability, risk, or diagnosis."}</p>
+            </div>
+          )}
+
+          <div className="dv-copilot">
+            <label htmlFor="region-question">{isReviewer ? "Ask about this region" : "Ask a clinical question about the highlighted area"}</label>
+            <textarea
+              id="region-question"
+              rows={2}
+              maxLength={500}
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder="e.g. Does the highlighted area align with pigment network or vascular structures?"
+            />
+            <label className="ws-ai-consent">
+              <input type="checkbox" checked={aiConsent} onChange={(event) => onConsentChange(event.target.checked)} />
+              <span>
+                {isReviewer
+                  ? "I consent to sending this evaluated crop, the selected region, and my question to Google Gemini. No saved notes or filenames are sent."
+                  : "I consent to sending this lesion view, the selected area, and my question to the AI assistant. Clinical notes and filenames are never sent."}
+              </span>
+            </label>
+            <div className="dv-copilot-actions">
+              <button type="button" className="button button-primary" disabled={!roi || busy || !question.trim() || !aiConsent} onClick={() => void askCopilot()}>
+                <Sparkles size={15} /> {isReviewer ? "Ask region copilot" : "Ask about area"}
+              </button>
+              {active && (
+                <button type="button" className="ws-ghost-button" onClick={() => void stopCopilot()}>
+                  <Square size={13} /> Cancel
+                </button>
+              )}
+              {isReviewer && (
+                <span className="dv-copilot-status">
+                  {run ? `${run.status}${connection === "live" ? " · live" : ""}` : "Copilot idle"}
+                </span>
+              )}
+            </div>
+            {consentPrompt && <p className="dv-consent-note">{consentPrompt}</p>}
+            {error && <p className="ws-board-error" role="alert"><CircleAlert size={15} /> {error}</p>}
+            {run?.status === "failed" && <p className="ws-board-error">Assistant request failed ({run.error ?? "unknown"}).</p>}
+            {run?.status === "cancelled" && <p className="dv-consent-note">Request cancelled.</p>}
+
+            {regionOutput && (
+              <div className="dv-copilot-output">
+                <h5>{isReviewer ? "Region copilot" : "Area observation"}</h5>
+                <p>{regionOutput.observation}</p>
+                {regionOutput.possible_interpretations?.length > 0 && (
+                  <div><strong>Possible interpretations</strong><ul>{regionOutput.possible_interpretations.map((item) => <li key={item}>{item}</li>)}</ul></div>
+                )}
+                {regionOutput.limitations?.length > 0 && (
+                  <div><strong>Limitations</strong><ul>{regionOutput.limitations.map((item) => <li key={item}>{item}</li>)}</ul></div>
+                )}
+                {regionOutput.citations?.length > 0 && (
+                  <div className="ws-board-citations">
+                    <strong>References</strong>
+                    <ul>
+                      {regionOutput.citations.map((citation) => {
+                        const href = safeUrl(citation.url);
+                        return <li key={citation.id}>{href ? <a href={href} target="_blank" rel="noreferrer noopener">{citation.title}</a> : citation.title}<small>{citation.publisher}</small></li>;
+                      })}
+                    </ul>
+                  </div>
+                )}
+                <p className="ws-board-disclaimer">{regionOutput.notice ?? "Region assistance does not change prediction, risk, or review policy."}</p>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
