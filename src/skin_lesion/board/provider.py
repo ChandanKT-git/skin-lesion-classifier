@@ -106,13 +106,16 @@ class GeminiBoardProvider:
             raise BoardProviderError("invalid_output") from exc
 
 
+DEFAULT_GEMINI_BOARD_MODEL = "gemini-2.5-flash"
+
+
 def provider_from_env(settings: Optional[dict] = None, *, api_key: Optional[str] = None, model: Optional[str] = None) -> Optional[GeminiBoardProvider]:
-    """Returns a provider only when both server-side key and model are configured."""
+    """Returns a provider when a server-side key is configured, defaulting the model if omitted."""
     ai_settings = (settings or {}).get("ai", {})
     import os
 
-    resolved_key = api_key or os.getenv("GEMINI_API_KEY")
-    resolved_model = model or os.getenv("GEMINI_MODEL") or ai_settings.get("model") or ""
+    resolved_key = (api_key or os.getenv("GEMINI_API_KEY") or "").strip()
+    resolved_model = (model or os.getenv("GEMINI_MODEL") or ai_settings.get("model") or DEFAULT_GEMINI_BOARD_MODEL).strip()
     if not resolved_key or not resolved_model:
         return None
     return GeminiBoardProvider(

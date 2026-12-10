@@ -1772,7 +1772,7 @@ body:has(.workspace-app) { background: #fbf7f3; }
 .ws-copilot-abcde dd { margin: 0; color: #3e4955; font-size: 11.8px; line-height: 1.48; }
 .ws-copilot-differentials { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .ws-copilot-differentials li { padding: 9px 11px; border: 1px solid #eae2da; border-radius: 8px; background: #fff; display: grid; gap: 4px; }
-.ws-copilot-diff-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ws-copilot-diff-head { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 10px; }
 .ws-copilot-diff-head code { padding: 2px 6px; border-radius: 5px; background: #f2ebe4; color: #5a3c27; font-size: 11px; font-weight: 650; }
 .ws-copilot-diff-head span { color: #6b747f; font-size: 10.5px; }
 .ws-copilot-differentials p { margin: 0; font-size: 11.6px; }
