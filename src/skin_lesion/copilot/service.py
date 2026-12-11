@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 import re
 import time
 from typing import Any, Iterator, Mapping, Optional
+import urllib.error
 import uuid
+
+logger = logging.getLogger(__name__)
 
 from pydantic import ValidationError
 
@@ -50,7 +54,7 @@ class CopilotService:
         self.provider: VLMProvider = provider if provider is not None else resolve_provider(self.config)
         self.verifier: CopilotPolicyVerifier = verifier if verifier is not None else CopilotPolicyVerifier()
         self.timeout_s = float(self.config.get("timeout_seconds", 20.0))
-        self.max_retries = int(self.config.get("max_retries", 1))
+        self.max_retries = int(self.config.get("max_retries", 0))
         self.enabled = bool(self.config.get("enabled", True))
 
     @property
@@ -121,6 +125,7 @@ class CopilotService:
         for attempt in range(self.max_retries + 1):
             if attempt > 0:
                 retries_used = attempt
+                time.sleep(0.8)
             user_prompt = build_user_prompt(ctx, retry_violations=last_violations or None)
             try:
                 gen = self.provider.generate(
@@ -150,8 +155,12 @@ class CopilotService:
                         output_tokens=total_out_tokens,
                     )
                 last_violations = list(verification.violations)
+                logger.warning("Copilot VLM attempt %d failed policy verification: %s", attempt + 1, last_violations)
             except (ValidationError, ValueError, Exception) as exc:
+                logger.warning("Copilot VLM attempt %d error (%s): %s", attempt + 1, type(exc).__name__, exc)
                 last_violations = [f"provider_or_schema_error:{type(exc).__name__}"]
+                if isinstance(exc, urllib.error.HTTPError) and exc.code == 429:
+                    break
 
         # Deterministic policy-verified fallback guarantees 0% policy contradiction
         fallback_structured = build_deterministic_structured_output(ctx)

@@ -335,7 +335,9 @@ export function CopilotPanel({
                     : "Deterministic Policy"}
                 </>
               ) : (
-                "Safety Rules Verified"
+                report.telemetry.generation_mode === "vlm"
+                  ? "Safety Rules Verified · Visual AI"
+                  : "Safety Rules Verified · Standard Summary"
               )}
             </span>
           )}
@@ -441,59 +443,6 @@ export function CopilotPanel({
             </div>
           )}
 
-          <div className="ws-copilot-grid">
-            <section className="ws-copilot-subpanel">
-              <h4>ABCDE Dermoscopic Observations</h4>
-              <dl className="ws-copilot-abcde">
-                <div>
-                  <dt>A &middot; Asymmetry</dt>
-                  <dd>{report.structured.abcde_observations.asymmetry}</dd>
-                </div>
-                <div>
-                  <dt>B &middot; Border</dt>
-                  <dd>{report.structured.abcde_observations.border}</dd>
-                </div>
-                <div>
-                  <dt>C &middot; Color</dt>
-                  <dd>{report.structured.abcde_observations.color}</dd>
-                </div>
-                <div>
-                  <dt>D &middot; Structures &amp; Scale</dt>
-                  <dd>{report.structured.abcde_observations.diameter_or_structures}</dd>
-                </div>
-                <div>
-                  <dt>E &middot; Evolution &amp; History</dt>
-                  <dd>{report.structured.abcde_observations.evolution_context}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="ws-copilot-subpanel">
-              <h4>{isReviewer ? "Differential & Evidence Grounding" : "Differential Considerations"}</h4>
-              <ul className="ws-copilot-differentials">
-                {report.structured.differential_synthesis.map((item) => (
-                  <li key={item.class_code}>
-                    <div className="ws-copilot-diff-head">
-                      <code>{isReviewer ? item.class_code.toUpperCase() : (CLASS_CLINICAL_NAMES[item.class_code] ?? item.class_code.toUpperCase())}</code>
-                      <span>{item.supporting_evidence}</span>
-                    </div>
-                    <p>{item.rationale}</p>
-                  </li>
-                ))}
-              </ul>
-              <div className="ws-copilot-grounding-notes">
-                <div>
-                  <strong>{isReviewer ? "Spatial Focus Grounding" : "Image Focus Note"}</strong>
-                  <p>{report.structured.spatial_grounding_summary}</p>
-                </div>
-                <div>
-                  <strong>{isReviewer ? "Visual RAG Atlas Grounding" : "Archive Comparison"}</strong>
-                  <p>{report.structured.rag_evidence_summary}</p>
-                </div>
-              </div>
-            </section>
-          </div>
-
           {!isReviewer && report.structured.clinician_note_draft && onInsertClinicalDraft && (
             <div className="ws-copilot-draft-bar">
               <div>
@@ -520,6 +469,63 @@ export function CopilotPanel({
               </button>
             </div>
           )}
+
+          <div className={`ws-copilot-grid${!isReviewer && report.telemetry.generation_mode !== "vlm" ? " is-single" : ""}`}>
+            {(isReviewer || report.telemetry.generation_mode === "vlm") && (
+              <section className="ws-copilot-subpanel">
+                <h4>ABCDE Dermoscopic Observations</h4>
+                <dl className="ws-copilot-abcde">
+                  <div>
+                    <dt>A &middot; Asymmetry</dt>
+                    <dd>{report.structured.abcde_observations.asymmetry}</dd>
+                  </div>
+                  <div>
+                    <dt>B &middot; Border</dt>
+                    <dd>{report.structured.abcde_observations.border}</dd>
+                  </div>
+                  <div>
+                    <dt>C &middot; Color</dt>
+                    <dd>{report.structured.abcde_observations.color}</dd>
+                  </div>
+                  <div>
+                    <dt>D &middot; Structures &amp; Scale</dt>
+                    <dd>{report.structured.abcde_observations.diameter_or_structures}</dd>
+                  </div>
+                  <div>
+                    <dt>E &middot; Evolution &amp; History</dt>
+                    <dd>{report.structured.abcde_observations.evolution_context}</dd>
+                  </div>
+                </dl>
+              </section>
+            )}
+
+            <section className="ws-copilot-subpanel">
+              <h4>{isReviewer ? "Differential & Evidence Grounding" : "Differential Considerations"}</h4>
+              <ul className="ws-copilot-differentials">
+                {report.structured.differential_synthesis.map((item) => (
+                  <li key={item.class_code}>
+                    <div className="ws-copilot-diff-head">
+                      <code>{isReviewer ? item.class_code.toUpperCase() : (CLASS_CLINICAL_NAMES[item.class_code] ?? item.class_code.toUpperCase())}</code>
+                      <span>{item.supporting_evidence}</span>
+                    </div>
+                    <p>{item.rationale}</p>
+                  </li>
+                ))}
+              </ul>
+              {isReviewer && (
+                <div className="ws-copilot-grounding-notes">
+                  <div>
+                    <strong>Spatial Focus Grounding</strong>
+                    <p>{report.structured.spatial_grounding_summary}</p>
+                  </div>
+                  <div>
+                    <strong>Visual RAG Atlas Grounding</strong>
+                    <p>{report.structured.rag_evidence_summary}</p>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
 
           <footer className="ws-copilot-footer">
             <ul>

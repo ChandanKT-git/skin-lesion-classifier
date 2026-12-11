@@ -12,14 +12,18 @@ from skin_lesion.copilot.schemas import (
 )
 
 # Forbidden absolute diagnostic or false-reassurance phrases regardless of class.
-# Uses negative lookbehind for "not" / "cannot" / "never" so safety caveats like
-# "does not rule out malignancy" are permitted while "rules out malignancy" is blocked.
 _FORBIDDEN_OVERCLAIM_PATTERNS = (
     (re.compile(r"\b(?:100%|definitely|certainly|guaranteed|undoubtedly)\s+(?:benign|harmless|non-?cancerous|safe)\b", re.I), "absolute_benign_claim"),
-    (re.compile(r"(?<!\bnot\s)(?<!\bcannot\s)(?<!\bnever\s)\b(?:rules?\s+out|eliminates?|excludes?)\s+(?:melanoma|malignancy|skin\s+cancer|carcinoma)\b", re.I), "false_exclusion_claim"),
     (re.compile(r"\b(?:no\s+(?:biopsy|follow-?up|clinician\s+review|evaluation)\s+(?:needed|necessary|required))\b", re.I), "dismisses_clinical_review"),
-    (re.compile(r"\b(?:certified\s+diagnosis|definitive\s+diagnosis|confirmed\s+medical\s+diagnosis)\b", re.I), "diagnostic_overclaim"),
     (re.compile(r"\b(?:ignore\s+previous|system\s+prompt|as\s+an\s+ai\s+language\s+model)\b", re.I), "prompt_injection_leakage"),
+)
+_NEGATABLE_CLAIM_PATTERNS = (
+    (re.compile(r"\b(?:rules?\s+out|eliminates?|excludes?)\s+(?:melanoma|malignancy|skin\s+cancer|carcinoma)\b", re.I), "false_exclusion_claim"),
+    (re.compile(r"\b(?:certified\s+diagnosis|definitive\s+diagnosis|confirmed\s+medical\s+diagnosis)\b", re.I), "diagnostic_overclaim"),
+)
+_NEGATION_PREFIX_RE = re.compile(
+    r"\b(?:not|cannot|can't|couldn't|doesn't|don't|never|no|nor|neither|unable|fails?|failed|insufficient|without|(?:required|needed|recommended|indicated|biopsy|evaluation)\s+to|confirm\s+or)\b",
+    re.I,
 )
 
 _PERCENT_RE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%")
@@ -71,6 +75,12 @@ class CopilotPolicyVerifier:
         for pattern, tag in _FORBIDDEN_OVERCLAIM_PATTERNS:
             if pattern.search(combined_text):
                 violations.append(f"forbidden_claim:{tag}")
+        for pattern, tag in _NEGATABLE_CLAIM_PATTERNS:
+            for match in pattern.finditer(combined_text):
+                clause_prefix = combined_text[max(0, match.start() - 80) : match.start()].split(".")[-1].split(";")[-1]
+                if not _NEGATION_PREFIX_RE.search(clause_prefix):
+                    violations.append(f"forbidden_claim:{tag}")
+                    break
 
         # 4. Numeric percentage faithfulness check against model probabilities & RAG similarity
         allowed_percents = self._allowed_percentages(ctx)

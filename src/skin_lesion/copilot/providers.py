@@ -3,9 +3,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import logging
 import os
-from typing import Any, Dict, Mapping, Optional, Protocol
+from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence
 from urllib import request as url_request
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -55,7 +58,8 @@ class NullFallbackProvider:
 
 def _post_json(url: str, headers: Dict[str, str], body: Dict[str, Any], timeout_s: float) -> Dict[str, Any]:
     encoded = json.dumps(body).encode("utf-8")
-    req = url_request.Request(url, data=encoded, headers=headers, method="POST")
+    merged_headers = {"User-Agent": "DermaAI/1.0", **headers}
+    req = url_request.Request(url, data=encoded, headers=merged_headers, method="POST")
     with url_request.urlopen(req, timeout=timeout_s) as resp:
         raw = resp.read().decode("utf-8")
     data = json.loads(raw)
@@ -237,6 +241,53 @@ class OpenAICompatibleProvider:
         )
 
 
+class FallbackChainProvider:
+    """Tries configured VLM providers in priority order when one fails (e.g. 429/5xx/timeout)."""
+
+    def __init__(self, providers: Sequence[VLMProvider]):
+        if not providers:
+            raise ValueError("FallbackChainProvider requires at least one provider.")
+        self.providers: List[VLMProvider] = list(providers)
+        self.provider_name: str = self.providers[0].provider_name
+        self.model_name: str = self.providers[0].model_name
+
+    def generate(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        image_png_b64: Optional[str],
+        timeout_s: float,
+    ) -> VLMGenerationResult:
+        last_exc: Optional[Exception] = None
+        for idx, provider in enumerate(self.providers):
+            try:
+                res = provider.generate(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    image_png_b64=image_png_b64,
+                    timeout_s=timeout_s,
+                )
+                self.provider_name = provider.provider_name
+                self.model_name = provider.model_name
+                return res
+            except Exception as exc:
+                last_exc = exc
+                if idx + 1 < len(self.providers):
+                    nxt = self.providers[idx + 1]
+                    logger.warning(
+                        "Copilot provider %s (%s) failed (%s: %s); falling back to %s (%s).",
+                        provider.provider_name,
+                        provider.model_name,
+                        type(exc).__name__,
+                        exc,
+                        nxt.provider_name,
+                        nxt.model_name,
+                    )
+        assert last_exc is not None
+        raise last_exc
+
+
 def resolve_provider(config: Optional[Mapping[str, Any]] = None) -> VLMProvider:
     """Resolves the configured or available cheap VLM provider, falling back cleanly if unconfigured."""
     cfg = dict(config or {})
@@ -270,20 +321,31 @@ def resolve_provider(config: Optional[Mapping[str, Any]] = None) -> VLMProvider:
         )
 
     if requested == "auto":
-        if gemini_key:
-            return GeminiMultimodalProvider(api_key=gemini_key, model_name=model_override)
-        if groq_key:
-            return OpenAICompatibleProvider(
-                provider_name="groq", api_key=groq_key, model_name=model_override, base_url=base_url_override
-            )
+        chain: List[VLMProvider] = []
         if openrouter_key:
-            return OpenAICompatibleProvider(
-                provider_name="openrouter", api_key=openrouter_key, model_name=model_override, base_url=base_url_override
+            chain.append(
+                OpenAICompatibleProvider(
+                    provider_name="openrouter", api_key=openrouter_key, model_name=model_override, base_url=base_url_override
+                )
             )
+        if groq_key:
+            chain.append(
+                OpenAICompatibleProvider(
+                    provider_name="groq", api_key=groq_key, model_name=model_override, base_url=base_url_override
+                )
+            )
+        if gemini_key:
+            chain.append(GeminiMultimodalProvider(api_key=gemini_key, model_name=model_override))
         if openai_key or base_url_override:
-            return OpenAICompatibleProvider(
-                provider_name="openai", api_key=openai_key or "local", model_name=model_override, base_url=base_url_override
+            chain.append(
+                OpenAICompatibleProvider(
+                    provider_name="openai", api_key=openai_key or "local", model_name=model_override, base_url=base_url_override
+                )
             )
+        if len(chain) == 1:
+            return chain[0]
+        if len(chain) > 1:
+            return FallbackChainProvider(chain)
 
     return NullFallbackProvider()
 
@@ -361,7 +423,7 @@ def fetch_available_models(provider_name: str, timeout_s: float = 8.0) -> list[s
             )
             req = url_request.Request(
                 base,
-                headers={"Authorization": f"Bearer {key}"},
+                headers={"Authorization": f"Bearer {key}", "User-Agent": "DermaAI/1.0"},
                 method="GET",
             )
             with url_request.urlopen(req, timeout=timeout_s) as resp:

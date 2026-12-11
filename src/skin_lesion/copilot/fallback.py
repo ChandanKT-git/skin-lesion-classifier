@@ -31,7 +31,8 @@ def _rag_evidence_for_class(ctx: CopilotContext, code: str) -> str | None:
     if matches:
         top_sim = float(matches[0].get("cosine_similarity", 0.0))
         if is_doctor:
-            return f"{len(matches)} similar archive case(s) confirmed as {label} (closest match {top_sim:.1%})"
+            noun = "case" if len(matches) == 1 else "cases"
+            return f"{len(matches)} similar archive {noun} confirmed as {label} (closest match {top_sim:.1%})"
         return f"{len(matches)} Visual RAG neighbor(s) with dx={code.upper()} (top {top_sim:.1%})"
     cf = rag.get("counterfactual_neighbor")
     if isinstance(cf, dict) and cf.get("dx") == code:

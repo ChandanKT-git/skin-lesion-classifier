@@ -5,6 +5,7 @@ import json
 
 from skin_lesion.copilot.context_builder import build_copilot_context
 from skin_lesion.copilot.providers import (
+    FallbackChainProvider,
     GeminiMultimodalProvider,
     NullFallbackProvider,
     OpenAICompatibleProvider,
@@ -45,20 +46,26 @@ def test_resolve_provider_priority_and_fallback(monkeypatch):
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
     p_openrouter = resolve_provider({"enabled": True, "provider": "auto"})
-    assert isinstance(p_openrouter, OpenAICompatibleProvider)
+    assert isinstance(p_openrouter, FallbackChainProvider)
     assert p_openrouter.provider_name == "openrouter"
     assert p_openrouter.model_name == "google/gemma-4-26b-a4b-it:free"
 
     monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
-    p_groq = resolve_provider({"enabled": True, "provider": "auto"})
+    p_groq = resolve_provider({"enabled": True, "provider": "groq"})
     assert isinstance(p_groq, OpenAICompatibleProvider)
     assert p_groq.provider_name == "groq"
     assert p_groq.model_name == "qwen/qwen3.8-27b"
 
     monkeypatch.setenv("GEMINI_API_KEY", "gem-test")
-    p_gemini = resolve_provider({"enabled": True, "provider": "auto"})
+    p_gemini = resolve_provider({"enabled": True, "provider": "gemini"})
     assert isinstance(p_gemini, GeminiMultimodalProvider)
     assert p_gemini.model_name == "gemini-3.5-flash-lite"
+
+    # In auto mode, OPENROUTER_API_KEY takes priority and chains remaining configured keys as fallbacks
+    p_auto = resolve_provider({"enabled": True, "provider": "auto"})
+    assert isinstance(p_auto, FallbackChainProvider)
+    assert p_auto.provider_name == "openrouter"
+    assert [p.provider_name for p in p_auto.providers] == ["openrouter", "groq", "gemini", "openai"]
 
     catalog = get_provider_catalog()
     assert catalog["gemini"]["default_model"] == "gemini-3.5-flash-lite"
@@ -172,3 +179,116 @@ def test_copilot_service_stream_emits_verified_stages_deltas_and_complete():
     assert final_report.policy_verification.passed is True
     streamed_text = "".join(e.delta or "" for e in events if e.event == "delta")
     assert streamed_text == final_report.structured.headline
+
+
+def test_verifier_allows_negated_exclusion_but_blocks_unnegated():
+    from skin_lesion.copilot.fallback import build_deterministic_structured_output
+    from skin_lesion.copilot.verifier import CopilotPolicyVerifier
+
+    ctx = _sample_ctx(risk_flags=["mel"])
+    verifier = CopilotPolicyVerifier()
+
+    ok_out = build_deterministic_structured_output(ctx)
+    ok_out.safety_caveats = [
+        "Research prototype only; not a definitive diagnosis and cannot definitively exclude melanoma without clinician review."
+    ]
+    assert verifier.verify(ok_out, ctx).passed is True
+
+    bad_diag = build_deterministic_structured_output(ctx)
+    bad_diag.safety_caveats = ["Research prototype only. This is a definitive diagnosis for the clinician."]
+    res_diag = verifier.verify(bad_diag, ctx)
+    assert res_diag.passed is False
+    assert "forbidden_claim:diagnostic_overclaim" in res_diag.violations
+
+    bad_out = build_deterministic_structured_output(ctx)
+    bad_out.safety_caveats = ["Research prototype only. This rules out melanoma for the clinician."]
+    res = verifier.verify(bad_out, ctx)
+    assert res.passed is False
+    assert "forbidden_claim:false_exclusion_claim" in res.violations
+
+
+def test_copilot_service_defaults_to_zero_retries_and_stops_on_429():
+    import urllib.error
+
+    class _RateLimitedProvider:
+        provider_name = "groq"
+        model_name = "qwen/qwen3.8-27b"
+
+        def __init__(self):
+            self.calls = 0
+
+        def generate(self, **kwargs):
+            self.calls += 1
+            raise urllib.error.HTTPError("https://api.groq.com", 429, "Too Many Requests", {}, None)
+
+    default_provider = _RateLimitedProvider()
+    CopilotService(provider=default_provider).generate(_sample_ctx(risk_flags=["mel"]))
+    assert default_provider.calls == 1
+
+    retry_provider = _RateLimitedProvider()
+    CopilotService(config={"max_retries": 2}, provider=retry_provider).generate(_sample_ctx(risk_flags=["mel"]))
+    assert retry_provider.calls == 1
+
+
+def test_cross_provider_fallback_chains_for_copilot_and_board(monkeypatch):
+    import asyncio
+    import urllib.error
+    from pydantic import BaseModel
+    from skin_lesion.board.provider import (
+        BoardProviderError,
+        FallbackChainBoardProvider,
+        GroqBoardProvider,
+        provider_from_env,
+    )
+
+    # Copilot FallbackChainProvider fails over on 429
+    class _Fail429:
+        provider_name = "openrouter"
+        model_name = "m1"
+
+        def generate(self, **kwargs):
+            raise urllib.error.HTTPError("https://openrouter.ai", 429, "Too Many Requests", {}, None)
+
+    class _OkGroq:
+        provider_name = "groq"
+        model_name = "qwen/qwen3.8-27b"
+
+        def generate(self, **kwargs):
+            return VLMGenerationResult(raw_text='{"ok": true}', provider="groq", model_name="qwen/qwen3.8-27b")
+
+    chain = FallbackChainProvider([_Fail429(), _OkGroq()])
+    res = chain.generate(system_prompt="s", user_prompt="u", image_png_b64=None, timeout_s=5.0)
+    assert res.provider == "groq"
+    assert chain.provider_name == "groq"
+
+    # Board provider_from_env chains Groq -> OpenRouter -> Gemini -> OpenAI
+    for var in ("DERMAAI_BOARD_PROVIDER", "GROQ_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-1")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-1")
+    board_p = provider_from_env()
+    assert isinstance(board_p, FallbackChainBoardProvider)
+    assert isinstance(board_p.providers[0], GroqBoardProvider)
+    assert board_p.providers[1].provider_label == "OpenRouterBoardProvider"
+
+    class _Out(BaseModel):
+        ok: bool
+
+    class _BoardFail:
+        model = "m1"
+        available = True
+
+        async def generate(self, **kwargs):
+            raise BoardProviderError("provider_error", transient=True)
+
+    class _BoardOk:
+        model = "m2"
+        available = True
+
+        async def generate(self, **kwargs):
+            return _Out(ok=True)
+
+    board_chain = FallbackChainBoardProvider([_BoardFail(), _BoardOk()])
+    out = asyncio.run(board_chain.generate(schema=_Out, system_instruction="s", prompt="p"))
+    assert out.ok is True
+    assert board_chain.model == "m2"

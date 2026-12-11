@@ -486,9 +486,33 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
         body: JSON.stringify({ clinical_note: user.role === "doctor" ? clinicalNote : null }),
       });
       setAnalysis({ ...analysis, saved_case: result.saved_case, analysis_id: null });
+      if (user.role === "doctor" && clinicalNote.trim()) {
+        setClinicalNote("");
+      }
       setActionMessage("Case saved");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Case could not be saved.");
+    } finally {
+      setSaveBusy(false);
+    }
+  }
+
+  async function saveNoteOnAnalysisTab() {
+    if (!analysis?.saved_case || !clinicalNote.trim()) return;
+    setSaveBusy(true);
+    setActionMessage("");
+    setError("");
+    try {
+      await apiJson(`/api/cases/${encodeURIComponent(analysis.saved_case.prediction_id)}/notes`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ clinical_notes: clinicalNote }),
+      });
+      setClinicalNote("");
+      setActionMessage("Clinical note saved to case.");
+      setRefreshKey((value) => value + 1);
+    } catch (noteError) {
+      setError(noteError instanceof Error ? noteError.message : "Clinical note could not be saved.");
     } finally {
       setSaveBusy(false);
     }
@@ -677,8 +701,23 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
                 {fileError && <p className="workspace-file-error" role="alert">{fileError}</p>}
                 {user.role === "doctor" || viewAsDoctor ? (
                   <>
-                    <label className="ws-field-label" htmlFor="clinical-note">Clinical note <span>(optional; saved only if you consent)</span></label>
+                    <label className="ws-field-label" htmlFor="clinical-note">
+                      Clinical note <span>{analysis?.saved_case ? "(append to this saved case)" : "(optional; saved when you click Save Case)"}</span>
+                    </label>
                     <textarea id="clinical-note" className="ws-textarea" rows={3} maxLength={4000} value={clinicalNote} onChange={(event) => setClinicalNote(event.target.value)} placeholder="Add lesion location, clinical history, relevant notes (e.g., duration, changes, prior biopsy)..." />
+                    {user.role === "doctor" && analysis?.saved_case && (
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "8px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="ws-secondary-button"
+                          disabled={saveBusy || !clinicalNote.trim()}
+                          onClick={() => void saveNoteOnAnalysisTab()}
+                        >
+                          {saveBusy ? "Saving note..." : "Save clinical note"}
+                        </button>
+                        {actionMessage && <span className="ws-saved-message" style={{ margin: 0 }}>{actionMessage}</span>}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="ws-preflight-strip" aria-label="Inference lab pipeline specification">
@@ -705,6 +744,7 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
                       onInsertClinicalDraft={user.role === "doctor" ? (draft) => setClinicalNote((prev) => (prev.trim() ? `${prev.trim()}\n\n${draft}` : draft)) : undefined}
                     />
                     <DermoscopyViewer
+                      key={analysis.evidence_id ?? analysis.analysis_id ?? "active-viewer"}
                       saliency={analysis.saliency}
                       evidenceId={analysis.evidence_id}
                       aiConsent={aiConsent}
@@ -717,6 +757,7 @@ export function WorkspaceClient({ initialData }: { initialData: WorkspaceData })
                 ) : (
                   <>
                     <DermoscopyViewer
+                      key={analysis.evidence_id ?? analysis.analysis_id ?? "active-viewer"}
                       saliency={analysis.saliency}
                       evidenceId={analysis.evidence_id}
                       aiConsent={aiConsent}

@@ -39,14 +39,15 @@ def sanitize_clinical_note(raw_note: Optional[str], max_chars: int = 1500) -> Op
 
 
 def describe_spatial_coordinate(x: float, y: float) -> str:
-    """Maps normalized [0, 1] Grad-CAM peak coordinates to anatomical-field region labels."""
+    """Maps normalized [0, 1] Grad-CAM peak coordinates to plain anatomical-field region labels."""
     if 0.30 <= x <= 0.70 and 0.30 <= y <= 0.70:
         return "central lesion core"
-    vert = "superior" if y < 0.35 else ("inferior" if y > 0.65 else "mid-level")
-    horiz = "left" if x < 0.35 else ("right" if x > 0.65 else "midline")
+    vert = "upper" if y < 0.35 else ("lower" if y > 0.65 else "")
+    horiz = "left" if x < 0.35 else ("right" if x > 0.65 else "")
+    direction = "-".join(part for part in (vert, horiz) if part) or "central"
     peripheral = x < 0.20 or x > 0.80 or y < 0.20 or y > 0.80
-    zone = "peripheral border" if peripheral else "paracentral zone"
-    return f"{vert}-{horiz} {zone}".strip()
+    zone = "peripheral border" if peripheral else "central area"
+    return f"{direction} {zone}".strip()
 
 
 def encode_crop_png_b64(image: Optional[Image.Image], size: int = 224) -> Optional[str]:

@@ -70,14 +70,23 @@ class SaveAnalysis(BaseModel):
     clinical_note: Optional[str] = Field(default=None, max_length=4000)
 
 
+class RegionHistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=1200)
+    region_label: Optional[str] = Field(default=None, max_length=32)
+
+
 class RegionRequest(BaseModel):
     class_key: Literal["primary", "secondary"] = "primary"
     branch: Literal["fused", "vit", "cnn"] = "fused"
-    x0: float = Field(ge=0, le=1)
-    y0: float = Field(ge=0, le=1)
-    x1: float = Field(ge=0, le=1)
-    y1: float = Field(ge=0, le=1)
-    question: str = Field(min_length=1, max_length=500)
+    x0: Optional[float] = Field(default=None, ge=0, le=1)
+    y0: Optional[float] = Field(default=None, ge=0, le=1)
+    x1: Optional[float] = Field(default=None, ge=0, le=1)
+    y1: Optional[float] = Field(default=None, ge=0, le=1)
+    region_label: Optional[str] = Field(default=None, max_length=32)
+    persona: Optional[Literal["doctor", "ml_reviewer"]] = None
+    question: str = Field(default="Describe the highlighted region.", min_length=1, max_length=500)
+    history: list[RegionHistoryTurn] = Field(default_factory=list, max_length=12)
 
 
 class CopilotAnalyzeRequest(BaseModel):
@@ -809,18 +818,46 @@ def create_app(
             raise HTTPException(status_code=404, detail="This analysis session is no longer available.")
         from skin_lesion.inference.saliency import compute_roi_statistics
 
-        if evidence.saliency is None:
-            raise HTTPException(status_code=409, detail={"code": "saliency_unavailable", "message": "This analysis has no attribution map for region statistics."})
-        try:
-            stats = compute_roi_statistics(
-                evidence.saliency, payload.class_key, payload.branch, payload.x0, payload.y0, payload.x1, payload.y1
+        coords = (payload.x0, payload.y0, payload.x1, payload.y1)
+        has_coords = all(c is not None for c in coords)
+        if any(c is not None for c in coords) and not has_coords:
+            raise HTTPException(
+                status_code=422,
+                detail="Provide all four region coordinates (x0, y0, x1, y1) or omit all four for a whole-lesion question.",
             )
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        stats["frame_id"] = evidence.frame_id
-        stats["note"] = "Activation statistics describe attribution, not probability, risk, or diagnosis."
 
-        if request.headers.get("x-dermaai-ai-consent", "false").lower() != "true":
+        effective_persona = "doctor" if user.role == "doctor" else (payload.persona or "ml_reviewer")
+        effective_branch = "fused" if effective_persona == "doctor" else payload.branch
+        consented = request.headers.get("x-dermaai-ai-consent", "false").lower() == "true"
+
+        stats = None
+        if has_coords:
+            if evidence.saliency is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": "saliency_unavailable", "message": "This analysis has no attribution map for region statistics."},
+                )
+            try:
+                stats = compute_roi_statistics(
+                    evidence.saliency,
+                    payload.class_key,
+                    effective_branch,
+                    float(payload.x0),  # type: ignore[arg-type]
+                    float(payload.y0),  # type: ignore[arg-type]
+                    float(payload.x1),  # type: ignore[arg-type]
+                    float(payload.y1),  # type: ignore[arg-type]
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            stats["frame_id"] = evidence.frame_id
+            stats["note"] = "Activation statistics describe attribution, not probability, risk, or diagnosis."
+        elif not consented:
+            raise HTTPException(
+                status_code=422,
+                detail="Select a region on the image to compute local statistics, or enable AI consent for a whole-lesion question.",
+            )
+
+        if not consented:
             return {"region": stats, "run": None, "reason": "consent_required"}
         evidence.ai_consent = True
         try:
@@ -829,13 +866,18 @@ def create_app(
             provider = None
         if provider is None or not getattr(provider, "available", False):
             return {"region": stats, "run": None, "reason": "provider_unavailable"}
+
+        history_payload = [turn.model_dump() for turn in payload.history[-10:]]
         fingerprint = hashlib.sha256(
             json.dumps(
                 {
                     "class_key": payload.class_key,
-                    "branch": payload.branch,
-                    "rect": [payload.x0, payload.y0, payload.x1, payload.y1],
+                    "branch": effective_branch,
+                    "rect": [payload.x0, payload.y0, payload.x1, payload.y1] if has_coords else None,
+                    "region_label": payload.region_label,
+                    "persona": effective_persona,
                     "question": payload.question.strip(),
+                    "history": history_payload,
                 },
                 sort_keys=True,
             ).encode("utf-8")
@@ -847,7 +889,14 @@ def create_app(
                 kind="region",
                 question=payload.question,
                 fingerprint=fingerprint,
-                context={"region_stats": stats},
+                context={
+                    "region_stats": stats,
+                    "region_label": payload.region_label,
+                    "persona": effective_persona,
+                    "class_key": payload.class_key,
+                    "branch": effective_branch,
+                    "history": history_payload,
+                },
             )
         except RunUnavailable as exc:
             status = 503 if exc.code == "provider_unavailable" else 409

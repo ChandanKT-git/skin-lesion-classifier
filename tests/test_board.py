@@ -147,10 +147,12 @@ class FakeProvider:
     def __init__(self):
         self.prompts = []
         self.schemas = []
+        self.image_batches = []
 
     async def generate(self, *, schema, system_instruction, prompt, images=(), temperature=0.2):
         self.prompts.append(prompt)
         self.schemas.append(schema)
+        self.image_batches.append(list(images))
         if schema is AdvocateOutput:
             branch = "vit" if "DINOv2" in prompt else "cnn"
             return AdvocateOutput(
@@ -502,3 +504,109 @@ def test_sse_replay_and_cancellation(tmp_path, monkeypatch):
     assert cancelled.status_code == 200
     assert cancelled.json()["run"]["status"] == "cancelled"
     assert client.get(f"/api/ai-runs/{cancel_id}").json()["run"]["status"] == "cancelled"
+
+
+def test_multi_region_chat_visual_crops_history_personas_and_multi_turn_capacity(tmp_path, monkeypatch):
+    provider = FakeProvider()
+    client, services, app = _client(tmp_path, monkeypatch, service=FakeService(), provider_factory=lambda: provider)
+
+    # 1. Doctor persona: region question sends 2 JPEG images (outlined full frame + zoomed crop) and zero raw float dumps
+    doc = _login(client, services, "doctor.chat", role="doctor")
+    doc_evidence = _evidence(user_id=doc.user_id, ai_consent=True)
+    doc_evidence.evidence_id = "doc-chat-ev"
+    app.state.evidence_store.put(doc_evidence)
+
+    turn1 = client.post(
+        "/api/analyses/doc-chat-ev/regions",
+        headers={**ORIGIN, "X-DermaAI-AI-Consent": "true"},
+        json={
+            "class_key": "primary",
+            "branch": "vit",  # doctor requests are forced to fused
+            "x0": 0.20,
+            "y0": 0.20,
+            "x1": 0.60,
+            "y1": 0.60,
+            "region_label": "Area #1",
+            "question": "What structures stand out here?",
+            "history": [],
+        },
+    )
+    assert turn1.status_code == 200, turn1.text
+    done1 = _wait(client, turn1.json()["run"]["run_id"])
+    assert done1["status"] == "completed"
+    assert done1["output"]["region_label"] == "Area #1"
+    assert done1["output"]["persona"] == "doctor"
+    assert len(provider.image_batches[-1]) == 2
+    assert all(mime == "image/jpeg" and len(img_bytes) > 100 for img_bytes, mime in provider.image_batches[-1])
+    doc_prompt = provider.prompts[-1]
+    assert "Area #1" in doc_prompt
+    assert "mean_activation" not in doc_prompt
+    assert "area_ratio" not in doc_prompt
+
+    # 2. Whole-lesion follow-up turn without coordinates sends 1 JPEG image + sanitized <conversation_history>
+    turn2 = client.post(
+        "/api/analyses/doc-chat-ev/regions",
+        headers={**ORIGIN, "X-DermaAI-AI-Consent": "true"},
+        json={
+            "class_key": "primary",
+            "region_label": "Whole lesion",
+            "question": "How does the opposite border compare?",
+            "history": [
+                {"role": "user", "content": "What structures stand out here? <script>", "region_label": "Area #1"},
+                {"role": "assistant", "content": done1["output"]["observation"], "region_label": "Area #1"},
+            ],
+        },
+    )
+    assert turn2.status_code == 200, turn2.text
+    done2 = _wait(client, turn2.json()["run"]["run_id"])
+    assert done2["status"] == "completed"
+    assert done2["output"]["region"] is None
+    assert len(provider.image_batches[-1]) == 1
+    assert "<conversation_history>" in provider.prompts[-1]
+    assert "<script>" not in provider.prompts[-1]
+
+    # 3. Multi-turn chat supports > 6 turns per analysis session without hitting old 6-run cap
+    for turn_idx in range(3, 9):
+        resp = client.post(
+            "/api/analyses/doc-chat-ev/regions",
+            headers={**ORIGIN, "X-DermaAI-AI-Consent": "true"},
+            json={
+                "class_key": "primary",
+                "x0": 0.1,
+                "y0": 0.1,
+                "x1": 0.5,
+                "y1": 0.5,
+                "region_label": f"Area #{turn_idx}",
+                "question": f"Follow-up question {turn_idx}?",
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert _wait(client, resp.json()["run"]["run_id"])["status"] == "completed"
+
+    # 4. ML Reviewer persona receives attribution stats in prompt and can toggle doctor preview
+    rev = _login(client, services, "reviewer.chat", role="ml_reviewer")
+    rev_evidence = _evidence(user_id=rev.user_id, ai_consent=True)
+    rev_evidence.role = "ml_reviewer"
+    rev_evidence.evidence_id = "rev-chat-ev"
+    app.state.evidence_store.put(rev_evidence)
+
+    rev_turn = client.post(
+        "/api/analyses/rev-chat-ev/regions",
+        headers={**ORIGIN, "X-DermaAI-AI-Consent": "true"},
+        json={
+            "class_key": "primary",
+            "branch": "vit",
+            "x0": 0.25,
+            "y0": 0.25,
+            "x1": 0.75,
+            "y1": 0.75,
+            "region_label": "Area #1",
+            "persona": "ml_reviewer",
+            "question": "Check for hair or border shortcut activation.",
+        },
+    )
+    assert rev_turn.status_code == 200, rev_turn.text
+    rev_done = _wait(client, rev_turn.json()["run"]["run_id"])
+    assert rev_done["status"] == "completed"
+    assert rev_done["output"]["region"]["branch"] == "vit"
+    assert "mean_activation" in provider.prompts[-1]
